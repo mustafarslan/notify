@@ -15,7 +15,24 @@ screen with no buttons and no way to close them.
 
 ## Install
 
-Build it from source (needs macOS 15 or later and the Xcode Command Line Tools):
+Needs macOS 15 or later, on Apple silicon or Intel. One command:
+
+```bash
+curl -fsSL https://github.com/mustafarslan/notify/releases/latest/download/install.sh | bash
+```
+
+It downloads the latest release, checks its SHA-256, puts Notify.app in /Applications, links
+`notify` into `~/.local/bin` and opens `notify setup`. Running it again updates Notify.
+
+- **What you still click:** macOS asks once to allow notifications, and only you can switch Notify
+  from Banners to Alerts (the setup window takes you there).
+- **About signing:** releases are ad-hoc signed until there is a Developer ID build. A download
+  with curl opens without a Gatekeeper prompt. If you download `Notify.zip` with a browser
+  instead, clear the quarantine flag before opening it:
+  `xattr -dr com.apple.quarantine /Applications/Notify.app`.
+- **Check it:** `notify doctor` shows the permission, the style, the login item and the sender style.
+
+**From source** (needs the Xcode Command Line Tools):
 
 ```bash
 git clone https://github.com/mustafarslan/notify && cd notify
@@ -251,7 +268,13 @@ The Apple frameworks it uses all ship with macOS:
   one. A login item that's on is re-registered from the running copy.
 - **Logs:** `log show --predicate 'subsystem == "me.mustafarslan.notify"' --last 1h`.
 
-## Releases (Developer ID + notarization)
+## Releases
+
+A tag such as `v0.7.0` (it must match `notifyVersion`) runs `.github/workflows/release.yml`: the
+checks, a universal ad-hoc-signed build, and a GitHub release with `Notify.zip`, its `.sha256` and
+`install.sh`. Running the workflow by hand builds without publishing.
+
+### Developer ID + notarization
 
 `scripts/release.sh` does the following:
 1. Signs with your Developer ID Application certificate, the hardened runtime, the provisioning
@@ -278,7 +301,8 @@ macOS may ask once more to allow Notify.
 | `Sources/NotifyAgent` | the app: notifications, sender style, setup window, login item |
 | `Sources/notify` | the command |
 | `Sources/notify-tests` | checks: `swift run notify-tests` |
-| `scripts/` | `build-app.sh`, `install-local.sh`, `release.sh`, `check.sh` |
+| `scripts/` | `install.sh` (the release installer), `build-app.sh`, `install-local.sh`, `release.sh`, `check.sh` |
+| `.github/workflows/` | the release build |
 | `scripts/live/` | the live MCP check run by `check.sh --live` (posts real notifications) |
 | `plugin/` | the Claude Code plugin: skills, hooks and their tests |
 | `signing/` | entitlements, and your `release.env` (not in git) |

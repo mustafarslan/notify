@@ -2,18 +2,25 @@
 # build-app.sh [out_dir] — builds Notify.app (release) with the notify command inside it:
 #   <out_dir>/Notify.app/Contents/MacOS/NotifyAgent   the agent (posts notifications, gets clicks)
 #   <out_dir>/Notify.app/Contents/MacOS/notify        the command (`notify install-cli` links it onto PATH)
-# Signed on this Mac (ad-hoc, no Apple account). For the Developer ID + notarized build, use
-# scripts/release.sh, which starts from this build.
+# Signed ad-hoc (no Apple account). The GitHub release workflow ships this build; scripts/release.sh
+# makes the Developer ID + notarized one from it.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$root/dist}"
 version="$(sed -n 's/^public let notifyVersion = "\(.*\)"/\1/p' "$root/Sources/NotifyCore/Model.swift")"
 bundle_id="$(sed -n 's/^public let notifyBundleID = "\(.*\)"/\1/p' "$root/Sources/NotifyCore/Model.swift")"
 
+# NOTIFY_UNIVERSAL=1: one app for Apple silicon and Intel (needs Xcode; the release workflow sets it).
+archs=""
+[ -n "${NOTIFY_UNIVERSAL:-}" ] && archs="--arch arm64 --arch x86_64"
+
 cd "$root"
-swift build -c release --product NotifyAgent
-swift build -c release --product notify
-bin="$(swift build -c release --show-bin-path)"
+# shellcheck disable=SC2086
+swift build -c release $archs --product NotifyAgent
+# shellcheck disable=SC2086
+swift build -c release $archs --product notify
+# shellcheck disable=SC2086
+bin="$(swift build -c release $archs --show-bin-path)"
 
 app="$out/Notify.app"
 rm -rf "$app" "$out/notify"

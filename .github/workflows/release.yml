@@ -1,11 +1,12 @@
 name: release
 
 # A tag such as v0.7.0 builds Notify.app and publishes it as a GitHub release.
-# Run by hand (Actions → release → Run workflow) to build without publishing: the zip is kept as
-# the run's artifact.
+# Pull requests and a run by hand (Actions → release → Run workflow) build without publishing:
+# the zip is kept as the run's artifact.
 on:
   push:
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:

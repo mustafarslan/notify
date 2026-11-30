@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Developer ID build only. A self-signed build must NOT claim this: macOS refuses to launch it
+     (tested 2026-11-13, "Launch failed", error 163). Needs a Developer ID provisioning profile
+     with the Communication Notifications capability for me.mustafarslan.notify. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.developer.usernotifications.communication</key><true/>
+  <!-- --level time-sensitive: breaks through Focus. Also ticked for Developer ID in Apple's table;
+       the provisioning profile must include the Time Sensitive Notifications capability. -->
+  <key>com.apple.developer.usernotifications.time-sensitive</key><true/>
+</dict>
+</plist>

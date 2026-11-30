@@ -1,0 +1,350 @@
+// swift run notify-tests — checks for NotifyCore. Exits non-zero on the first failed check group.
+import Foundation
+import NotifyCore
+
+nonisolated(unsafe) var failures = 0
+nonisolated(unsafe) var checks = 0
+
+func expect(_ ok: @autoclosure () throws -> Bool, _ what: String, line: Int = #line) {
+    checks += 1
+    let passed = (try? ok()) ?? false
+    if !passed {
+        failures += 1
+        print("FAIL line \(line): \(what)")
+    }
+}
+
+func expectThrows(_ what: String, line: Int = #line, _ body: () throws -> Void) {
+    checks += 1
+    do {
+        try body()
+        failures += 1
+        print("FAIL line \(line): expected an error: \(what)")
+    } catch {}
+}
+
+func post(_ args: [String]) -> (NoticeRequest, Bool)? {
+    if case .post(let r, let json)? = try? parseArguments(args) { return (r, json) }
+    return nil
+}
+
+// A full alerter-style call parses unchanged.
+if let (r, json) = post(["--title", "pr-pulse", "--subtitle", "o/r#1 · merge", "--close-label", "Later",
+                         "--group", "pr-pulse-question", "--json", "--timeout", "300", "--app-icon", "/x.png",
+                         "--sound", "default", "--message", "Merge now?",
+                         "--actions", "Details…,Merge,Not yet,Open session", "--dropdown-label", "Answer"]) {
+    expect(json, "--json")
+    expect(r.title == "pr-pulse" && r.subtitle == "o/r#1 · merge", "title/subtitle")
+    expect(r.actions == ["Details…", "Merge", "Not yet", "Open session"], "actions in order")
+    expect(r.closeLabel == "Later" && r.group == "pr-pulse-question", "close label, group")
+    expect(r.timeout == 300 && r.sound && r.isQuestion, "timeout, sound, question")
+    expect(r.imagePath == "/x.png", "--app-icon becomes the thumbnail image")
+} else { expect(false, "pr-pulse question parses") }
+
+if let (r, _) = post(["--message", "q", "--reply", "Your answer…"]) {
+    expect(r.replyPlaceholder == "Your answer…" && r.actions.isEmpty && r.isQuestion, "reply-only question")
+} else { expect(false, "reply-only parses") }
+
+if let (r, json) = post(["--title", "pr-pulse", "--message", "hi", "--timeout", "30"]) {
+    expect(!r.isQuestion && !json && !r.sound, "plain notice: not a question, no json, silent")
+} else { expect(false, "plain notice parses") }
+
+if let (r, _) = post(["--message", "m", "--sound", "none"]) { expect(!r.sound, "--sound none is silent") }
+if let (r, _) = post(["--message", "m", "--image", "~/logo.png"]) { expect(r.imagePath == "~/logo.png", "--image") }
+
+expect(try parseArguments(["--remove", "g"]) == .remove(group: "g"), "--remove")
+expect(try parseArguments(["--version"]) == .version, "--version")
+expect(try parseArguments(["doctor", "--json"]) == .doctor(json: true), "doctor --json")
+expect(try parseArguments(["setup"]) == .setup, "setup")
+expect(try parseArguments([]) == .help, "no args: help")
+
+// Both directions: bad input is refused.
+expectThrows("no --message") { _ = try parseArguments(["--title", "t"]) }
+expectThrows("unknown flag") { _ = try parseArguments(["--message", "m", "--bogus"]) }
+expectThrows("negative timeout") { _ = try parseArguments(["--message", "m", "--timeout", "-1"]) }
+expectThrows("flag without value") { _ = try parseArguments(["--message"]) }
+expectThrows("empty remove group") { _ = try parseArguments(["--remove", ""]) }
+
+// Sender: who the notice is from.
+if let (r, _) = post(["--message", "m", "--sender-name", "pr-pulse", "--sender-image", "/l.png"]) {
+    expect(r.senderName == "pr-pulse" && r.senderImagePath == "/l.png", "sender name and image")
+} else { expect(false, "sender flags parse") }
+expect(try parseArguments(["install-cli"]) == .installCLI(user: false), "install-cli")
+expect(try parseArguments(["install-cli", "--user"]) == .installCLI(user: true), "install-cli --user")
+expect(notifyBundleID == "me.mustafarslan.notify", "bundle id is fixed")
+expect(notifyLegacyBundleIDs == ["com.example.notify"], "the earlier id is still replaced on update")
+
+// The answer JSON has alerter's field names.
+if let data = try? JSONEncoder().encode(NoticeResult(.actionClicked, value: "Merge", index: 1)),
+   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+    expect(obj["activationType"] as? String == "actionClicked", "activationType")
+    expect(obj["activationValue"] as? String == "Merge", "activationValue")
+    expect(obj["activationValueIndex"] as? Int == 1, "activationValueIndex")
+} else { expect(false, "result encodes") }
+
+// Wire lines round-trip, one JSON object per line.
+let req = WireRequest.post(NoticeRequest(title: "t", message: "m", actions: ["a"], timeout: 5, group: "g"))
+if let line = try? Wire.encode(req) {
+    expect(line.last == 0x0A, "line ends with a newline")
+    expect(try Wire.decode(WireRequest.self, line: line.dropLast()) == req, "request round-trips")
+}
+
+// The Network-framework channel: a request gets its reply, the server sees the command leave,
+// and a missing agent reads as notRunning.
+do {
+    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("nt-\(getpid()).sock")
+    let closed = DispatchSemaphore(value: 0)
+    let server = try AgentServer(at: url, onRequest: { req, channel in
+        if req == .status { channel.send(WireReply.removed(count: 2)) }
+    }, onClose: { _ in closed.signal() })
+    defer { server.stop(); unlink(url.path) }
+    usleep(200_000)
+    expect(try AgentClient.request(.status, at: url, timeout: 5) == .removed(count: 2), "request gets its reply")
+    expect(closed.wait(timeout: .now() + 3) == .success, "server sees the command leave")
+    expect(AgentClient.isRunning(at: url), "isRunning sees a live agent")
+    expectThrows("no agent at a missing path") {
+        _ = try AgentClient.request(.status, at: URL(fileURLWithPath: "/tmp/none-\(getpid()).sock"), timeout: 2)
+    }
+    expect(!AgentClient.isRunning(at: URL(fileURLWithPath: "/tmp/none-\(getpid()).sock")), "isRunning: nothing there")
+} catch {
+    expect(false, "server setup: \(error)")
+}
+
+// notify ask: requests are checked both ways; buttons and answers map as documented.
+func askReq(_ json: String) throws -> AskRequest { try Ask.parse(Data(json.utf8)) }
+if let r = try? askReq(#"{"message":"Merge?","options":["Merge","Not yet"],"details":"d","timeout":300,"sender":{"name":"pr-pulse"}}"#) {
+    expect(Ask.buttons(r, sessionKnown: true) == ["Details…", "Merge", "Not yet", "Open session"], "buttons: Details first, Open session last")
+    expect(Ask.buttons(r, sessionKnown: false) == ["Details…", "Merge", "Not yet"], "no Open session without a live session")
+    let n = Ask.notice(r, sessionName: "reviews", sessionKnown: true)
+    expect(n.title == "pr-pulse" && n.subtitle == "from reviews" && n.replyPlaceholder == nil && n.timeout == 300, "summary notice")
+    let d = Ask.detailsNotice(r, sessionName: nil, sessionKnown: false)
+    expect(d.message == "d" && d.actions == ["Back", "Merge", "Not yet"], "details notice")
+    expect(Ask.step(NoticeResult(.actionClicked, value: "Not yet", index: 2), r, session: "s") ==
+           .done(AskResult(.answered, answer: "Not yet", index: 1, session: "s")), "index is into the request's options")
+    expect(Ask.step(NoticeResult(.actionClicked, value: "Details…"), r, session: nil) == .showDetails, "Details…")
+    expect(Ask.step(NoticeResult(.actionClicked, value: "Back"), r, session: nil) == .showSummary, "Back")
+    expect(Ask.step(NoticeResult(.actionClicked, value: "Open session"), r, session: nil) == .openSession, "Open session")
+    expect(Ask.step(NoticeResult(.replied, value: "hi"), r, session: nil) == .done(AskResult(.typed, answer: "hi")), "typed")
+    expect(Ask.step(NoticeResult(.timeout), r, session: nil) == .done(AskResult(.timeout)), "timeout")
+    expect(Ask.step(NoticeResult(.closed), r, session: nil) == .done(AskResult(.closed)), "closed")
+    expect(Ask.step(NoticeResult(.contentsClicked), r, session: nil) == .showSummary, "body click keeps the question")
+} else { expect(false, "a valid ask parses") }
+if let r = try? askReq(#"{"message":"Name?"}"#) {
+    expect(Ask.notice(r, sessionName: nil, sessionKnown: false).replyPlaceholder == "Your answer…", "no options: a reply box")
+}
+expectThrows("no message") { _ = try askReq(#"{"options":["a"]}"#) }
+expectThrows("empty message") { _ = try askReq(#"{"message":"  "}"#) }
+expectThrows("11 options") { _ = try askReq(#"{"message":"m","options":["1","2","3","4","5","6","7","8","9","10","11"]}"#) }
+expectThrows("empty option") { _ = try askReq(#"{"message":"m","options":["a",""]}"#) }
+expectThrows("reserved label") { _ = try askReq(#"{"message":"m","options":["Open session"]}"#) }
+expectThrows("negative timeout") { _ = try askReq(#"{"message":"m","timeout":-1}"#) }
+expectThrows("not JSON") { _ = try askReq("merge?") }
+expect((try? askReq(#"{"message":"m","options":["1","2","3","4","5","6","7","8","9","10"]}"#)) != nil, "10 options are fine")
+expect((try? askReq(#"{"message":"m","options":["a, with comma"]}"#))?.options == ["a, with comma"], "commas survive")
+if let d = try? JSONEncoder().encode(AskResult(.openedSession)), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+    expect(o["status"] as? String == "opened_session", "status names are snake_case")
+}
+expect(try parseArguments(["ask"]) == .ask(file: nil, inline: nil), "ask: stdin")
+expect(try parseArguments(["ask", "--file", "r.json"]) == .ask(file: "r.json", inline: nil), "ask --file")
+expect(try parseArguments(["ask", "{}"]) == .ask(file: nil, inline: "{}"), "ask inline")
+expectThrows("ask with two args") { _ = try parseArguments(["ask", "a", "b"]) }
+
+// Ask.perform: the whole question flow with a scripted person, so no notification is posted.
+// `script` is how each posted notice ends, in order; returns the result, the notices and the opens.
+func perform(_ json: String, live: Bool, opens openOK: Bool = true, _ script: [NoticeResult]) -> (AskResult, [NoticeRequest], Int)? {
+    guard let r = try? askReq(json) else { expect(false, "request parses: \(json)"); return nil }
+    var posted: [NoticeRequest] = [], opens = 0, next = script.makeIterator()
+    let s = live ? Ask.LiveSession(name: "reviews", open: { opens += 1; return openOK }) : nil
+    let res = Ask.perform(r, sessionID: "sid-1", live: s) { n in
+        posted.append(n); return next.next() ?? NoticeResult(.timeout)
+    }
+    return (res, posted, opens)
+}
+// The shape plugin/scripts/needs-you.sh sends: no options, no reply box, Open session only.
+let hookAsk = #"{"title":"Claude needs your approval","message":"Bash\nproj","options":[],"allow_text":false,"timeout":3600,"group":"needs-you-sid1","sound":true,"session":{"id":"sid-1"},"open_session":true}"#
+if let (res, posted, opens) = perform(hookAsk, live: true, [NoticeResult(.actionClicked, value: "Open session", index: 0)]) {
+    expect(posted.count == 1 && posted[0].actions == ["Open session"] && posted[0].replyPlaceholder == nil,
+           "hook notice: only Open session, no reply box")
+    expect(posted[0].group == "needs-you-sid1" && posted[0].timeout == 3600 && posted[0].subtitle == "from reviews",
+           "hook notice: group, timeout, session name")
+    expect(res == AskResult(.openedSession, session: "sid-1") && opens == 1, "Open session opens it once and says so")
+} else { expect(false, "hook request parses") }
+if let (res, posted, opens) = perform(hookAsk, live: false, [NoticeResult(.timeout)]) {
+    expect(posted.count == 1 && posted[0].actions.isEmpty && !posted[0].isQuestion,
+           "hook notice, session gone: a plain notice with no dead Open session button")
+    expect(res == AskResult(.timeout, session: "sid-1") && opens == 0, "session gone: nothing opened")
+}
+if let (res, _, opens) = perform(hookAsk, live: true, [NoticeResult(.removed)]) {
+    expect(res == AskResult(.removed, session: "sid-1") && opens == 0, "hook notice taken away (approved): removed, nothing opened")
+}
+if let (res, posted, opens) = perform(hookAsk, live: true, [NoticeResult(.contentsClicked)]) {
+    expect(posted.count == 1 && res == AskResult(.openedSession, session: "sid-1") && opens == 1,
+           "hook notice: a body click opens the session, like a message banner")
+}
+if let (res, posted, opens) = perform(hookAsk, live: false, [NoticeResult(.contentsClicked), NoticeResult(.timeout)]) {
+    expect(posted.count == 1 && res == AskResult(.closed, session: "sid-1") && opens == 0,
+           "hook notice, session gone: a body click dismisses it (no re-post, nothing opened)")
+}
+if let (res, posted, opens) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: true,
+                                      [NoticeResult(.contentsClicked), NoticeResult(.closed)]) {
+    expect(posted.count == 2 && res.status == .closed && opens == 0, "a question: a body click keeps it up, opens nothing")
+}
+if let (res, posted, _) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: true,
+                                  Array(repeating: NoticeResult(.contentsClicked), count: 20)) {
+    expect(posted.count == 8 && res.status == .closed, "endless body clicks stop after 8 notices")
+}
+let detailAsk = #"{"message":"Merge?","options":["Merge","Not yet"],"details":"3 files"}"#
+if let (res, posted, _) = perform(detailAsk, live: true, [NoticeResult(.actionClicked, value: "Details…"),
+        NoticeResult(.actionClicked, value: "Back"), NoticeResult(.actionClicked, value: "Merge")]) {
+    expect(posted.map(\.message) == ["Merge?", "3 files", "Merge?"], "Details… then Back: summary, details, summary")
+    expect(posted[1].actions == ["Back", "Merge", "Not yet", "Open session"] && !posted[1].sound, "details notice: Back, silent")
+    expect(res == AskResult(.answered, answer: "Merge", index: 0, session: "sid-1"), "answer after Back")
+}
+if let (res, _, opens) = perform(detailAsk, live: true, [NoticeResult(.actionClicked, value: "Details…"),
+        NoticeResult(.actionClicked, value: "Open session")]) {
+    expect(res.status == .openedSession && opens == 1, "Open session from the details notice")
+}
+
+// Opening can fail (no Terminal tab, Aero gone): never claim opened_session then; ask again without the button.
+if let (res, posted, opens) = perform(hookAsk, live: true, opens: false,
+        [NoticeResult(.actionClicked, value: "Open session"), NoticeResult(.timeout)]) {
+    expect(opens == 1 && posted.count == 2 && posted[1].actions.isEmpty, "failed open: shown again, without Open session")
+    expect(res == AskResult(.timeout, session: "sid-1"), "failed open: not reported as opened_session")
+}
+if let (res, posted, opens) = perform(detailAsk, live: true, opens: false, [NoticeResult(.actionClicked, value: "Details…"),
+        NoticeResult(.actionClicked, value: "Open session"), NoticeResult(.actionClicked, value: "Merge")]) {
+    expect(opens == 1 && posted.count == 3 && posted[2].message == "Merge?" && posted[2].actions == ["Details…", "Merge", "Not yet"],
+           "failed open from details: back to the summary, without Open session")
+    expect(res.status == .answered && res.answer == "Merge", "failed open: the question still gets its answer")
+}
+if let (res, posted, opens) = perform(hookAsk, live: true, opens: false, [NoticeResult(.contentsClicked), NoticeResult(.timeout)]) {
+    expect(opens == 1 && posted.count == 2 && posted[1].actions.isEmpty && res.status == .timeout,
+           "failed open on a body click: shown again without the button, not reported as opened")
+}
+
+// Aero's terminals (for Open session): AERO_WORKTREE_ID set, AERO_HOOK_SOCKET a live socket. The
+// hook's skip also needs Aero's own launch (AERO_SESSION=1); this test must not.
+do {
+    let dir = NSTemporaryDirectory() + "aero-\(getpid())"
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let sock = dir + "/h.sock", plain = dir + "/plain"
+    FileManager.default.createFile(atPath: plain, contents: nil)
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+        for (i, b) in sock.utf8.prefix(buf.count - 1).enumerated() { buf[i] = b }
+    }
+    let bound = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    expect(bound == 0, "test socket bound")
+    expect(Aero.inAeroTerminal(["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": sock]), "Aero: worktree id and a live socket")
+    expect(!Aero.inAeroTerminal([:]), "Aero: plain session")
+    expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": dir + "/gone.sock"]), "Aero: stale socket path")
+    expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": plain]), "Aero: not a socket")
+    expect(!Aero.inAeroTerminal(["AERO_HOOK_SOCKET": sock]), "Aero: no worktree id")
+    expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "", "AERO_HOOK_SOCKET": sock]), "Aero: empty worktree id")
+    close(fd)
+    try? FileManager.default.removeItem(atPath: dir)
+    expect(Aero.ownerPID(["AERO_HOOK_PID": "4242"]) == 4242, "Aero: owner pid read")
+    expect(Aero.ownerPID([:]) == nil && Aero.ownerPID(["AERO_HOOK_PID": "x"]) == nil
+           && Aero.ownerPID(["AERO_HOOK_PID": "1"]) == nil, "Aero: no, bad or launchd owner pid")
+    expect(Aero.isAeroBundle("me.mustafarslan.aero") && Aero.isAeroBundle("me.mustafarslan.aero.dev")
+           && Aero.isAeroBundle("me.mustafarslan.aero.selftest"), "Aero: the new ids")
+    expect(!Aero.isAeroBundle("me.mustafarslan.aerosmith") && !Aero.isAeroBundle("me.mustafarslan.notify"), "Aero: new-id lookalikes")
+    expect(Aero.isAeroBundle("com.mustafarslan.aero") && Aero.isAeroBundle("com.mustafarslan.aero.dev"),
+           "Aero: release and dev bundle ids")
+    expect(!Aero.isAeroBundle("com.mustafarslan.aerosmith") && !Aero.isAeroBundle("com.apple.Terminal")
+           && !Aero.isAeroBundle(nil), "Aero: a reused pid with another app is not Aero")
+} catch { expect(false, "aero setup: \(error)") }
+
+// Presence: whether an approval banner may hold Claude's prompt back.
+expect(Presence(locked: true, idleSeconds: 0, frontApp: "com.apple.Safari", watching: false).verdict == .away, "locked: away")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: true).verdict == .watching, "this tab in front: watching")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: false).verdict == .elsewhere, "another Terminal tab: elsewhere")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.googlecode.iterm2", watching: nil).verdict == .watching, "a terminal Notify can't read: no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Safari", watching: false).verdict == .elsewhere, "another app: elsewhere")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: nil, watching: nil).verdict == .elsewhere, "nothing known: elsewhere")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.jetbrains.goland", watching: nil).verdict == .watching, "an IDE's terminal: no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.microsoft.VSCode", watching: nil).verdict == .watching, "VS Code: no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.mustafarslan.aero.selftest", watching: nil).verdict == .watching, "any Aero build: no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "me.mustafarslan.aero", watching: nil).verdict == .watching, "Aero's new id: no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.mustafarslan.aerosmith", watching: nil).verdict == .elsewhere, "not Aero: a lookalike id")
+expect(try parseArguments(["presence"]) == .presence(tty: nil), "presence")
+expect(try parseArguments(["presence", "--tty", "/dev/ttys003"]) == .presence(tty: "/dev/ttys003"), "presence --tty")
+expectThrows("presence with a stray arg") { _ = try parseArguments(["presence", "x"]) }
+
+// The frozen-banner counter: verdicts, action names, the report, and the command.
+expect(Freeze.verdict(expected: ["Yes", "No"], seen: ["AXPress", "Show Details", "No", "Yes", "Close"]) == .ok, "freeze: buttons there")
+expect(Freeze.verdict(expected: ["Yes", "No"], seen: ["AXPress"]) == .frozen, "freeze: no buttons")
+expect(Freeze.verdict(expected: ["Yes", "No", "Open session"], seen: ["Open session"]) == .partial, "freeze: options gone, Open session left = partial, not ok")
+expect(Freeze.verdict(expected: ["Yes"], seenOnEach: [["AXPress"], ["Yes"]]) == .ok, "freeze: a stack, one fine banner decides")
+expect(Freeze.verdict(expected: ["Yes"], seenOnEach: []) == .notOnScreen, "freeze: none found")
+expect(Freeze.isOurs(texts: ["Ship it?", "Build 12 passed all checks and is ready"], title: "Ship it?", message: "Build 12 passed all checks and is ready"), "freeze: own banner matched")
+expect(Freeze.isOurs(texts: ["pr-pulse: Ship it?", "Build 12 passed all…"], title: "Ship it?", message: "Build 12 passed all checks\nand is ready"), "freeze: sender prefix, cut-off message")
+expect(!Freeze.isOurs(texts: ["Ship it?", "Something else entirely"], title: "Ship it?", message: "Build 12 passed"), "freeze: same title, other message: not ours")
+expect(!Freeze.isOurs(texts: ["Ship it?"], title: "Ship it?", message: "Build 12 passed"), "freeze: title alone is not enough")
+expect(!Freeze.isOurs(texts: ["Ship it?", "B…"], title: "Ship it?", message: "Build 12 passed"), "freeze: a too-short prefix is not enough")
+expect(Freeze.verdict(expected: ["Yes", "No"], seen: []) == .frozen, "freeze: no actions at all")
+expect(Freeze.verdict(expected: ["Yes"], seen: nil) == .notOnScreen, "freeze: not on screen is not frozen")
+expect(Freeze.verdict(expected: [], seen: ["AXPress"]) == .ok, "freeze: a plain notice has nothing to miss")
+expect(Freeze.actionLabel("Name:Open session\nTarget:0x0\nSelector:(null)") == "Open session", "freeze: Name: prefix")
+expect(Freeze.actionLabel("AXPress") == "AXPress", "freeze: plain action name")
+do {
+    let lines = [
+        #"{"time":"t1","notice":"a","trigger":"shown","verdict":"ok","expected":["Yes"],"seen":["Yes"]}"#,
+        #"{"time":"t2","notice":"b","trigger":"shown","verdict":"frozen","expected":["Yes"],"seen":[]}"#,
+        #"{"time":"t3","notice":"b","trigger":"manual","verdict":"frozen","expected":["Yes"],"seen":[]}"#,
+        #"{"time":"t4","notice":"c","trigger":"shown","verdict":"not-on-screen","expected":["Yes"]}"#,
+        "not json",
+    ]
+    let r = Freeze.report(lines)
+    expect(r.checks == 4 && r.counts[.frozen] == 2 && r.frozenNotices == 1 && r.counts[.notOnScreen] == 1
+           && r.since == "t1", "freeze: report counts")
+    let enc = String(data: try! JSONEncoder().encode(Freeze.Record(time: "t", notice: "n", trigger: "shown",
+                     verdict: .ok, expected: ["Yes"], seen: ["Yes"])), encoding: .utf8)!
+    expect(!enc.contains("title") && !enc.contains("message"), "freeze: a record holds no title or message")
+}
+expect(try parseArguments(["freeze-check"]) == .freezeCheck("status"), "freeze-check defaults to status")
+expect(try parseArguments(["freeze-check", "now"]) == .freezeCheck("now"), "freeze-check now")
+expectThrows("freeze-check bad action") { _ = try parseArguments(["freeze-check", "x"]) }
+
+// Customization: sound names, level, profiles (explicit flags win), an older agent's status.
+if let (r, _) = post(["--message", "m", "--sound", "Glass"]) { expect(r.sound && r.soundName == "Glass", "--sound NAME") }
+if let (r, _) = post(["--message", "m", "--sound", "default"]) { expect(r.sound && r.soundName == nil, "--sound default") }
+if let (r, _) = post(["--message", "m", "--level", "time-sensitive"]) { expect(r.level == "timeSensitive", "--level time-sensitive") }
+if let (r, _) = post(["--message", "m", "--level", "passive"]) { expect(r.level == "passive", "a plain notice may be passive") }
+expectThrows("passive question") { _ = try parseArguments(["--message", "m", "--actions", "a", "--level", "passive"]) }
+expectThrows("bad level") { _ = try parseArguments(["--message", "m", "--level", "loud"]) }
+do {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("np-\(getpid())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try Data(#"{"sender":{"name":"pr-pulse","image":"/l.png"},"sound":"Glass","level":"active","timeout":300}"#.utf8)
+        .write(to: dir.appendingPathComponent("pp.json"))
+    setenv("NOTIFY_PROFILES", dir.path, 1)
+    if let (r, _) = post(["--message", "m", "--profile", "pp"]) {
+        expect(r.senderName == "pr-pulse" && r.senderImagePath == "/l.png" && r.soundName == "Glass"
+               && r.level == "active" && r.timeout == 300, "profile fills the gaps")
+    } else { expect(false, "profile post parses") }
+    if let (r, _) = post(["--message", "m", "--profile", "pp", "--sender-name", "me", "--timeout", "5", "--sound", "none"]) {
+        expect(r.senderName == "me" && r.timeout == 5 && !r.sound, "explicit flags beat the profile")
+    }
+    expectThrows("unknown profile") { _ = try parseArguments(["--message", "m", "--profile", "nope"]) }
+    expectThrows("bad profile id") { _ = try parseArguments(["--message", "m", "--profile", "../x"]) }
+    if let a = try? askReq(#"{"message":"q","profile":"pp","sender":{"name":"me"}}"#) {
+        expect(a.sender?.name == "me" && a.sender?.image == "/l.png" && a.timeout == 300 && a.sound?.name == "Glass",
+               "ask: request beats profile, profile fills the rest")
+        let n = Ask.notice(a, sessionName: nil, sessionKnown: false)
+        expect(n.soundName == "Glass" && n.sound, "ask: profile sound reaches the notice")
+    } else { expect(false, "ask with profile parses") }
+    expectThrows("ask passive") { _ = try askReq(#"{"message":"q","level":"passive"}"#) }
+    expect((try? askReq(#"{"message":"q","sound":false}"#))?.sound == .on(false), "ask: sound false")
+    unsetenv("NOTIFY_PROFILES")
+} catch { expect(false, "profile setup: \(error)") }
+// A 0.3/0.4 agent's status (no newer fields) still decodes, so the command can replace that agent.
+let oldStatus = #"{"authorization":"authorized","alertStyle":"alert","version":"0.3.0","api":1,"showing":0,"waiting":0}"#
+expect((try? JSONDecoder().decode(AgentStatus.self, from: Data(oldStatus.utf8)))?.version == "0.3.0", "older agent status decodes")
+
+print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
+exit(failures == 0 ? 0 : 1)

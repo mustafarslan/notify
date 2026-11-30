@@ -1,0 +1,11 @@
+{
+  "name": "notify-local",
+  "owner": { "name": "Notify (local)" },
+  "plugins": [
+    {
+      "name": "notify",
+      "source": "./plugin",
+      "description": "Ask the person through a native macOS notification and get the answer as JSON, without blocking the session; optional 'Claude needs you' notices."
+    }
+  ]
+}

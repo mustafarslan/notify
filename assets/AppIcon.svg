@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Notify's app icon: a bell on a dark tile, with one yellow dot for "an answer is waiting".
+       macOS grid: an 824 px tile at 100 px from each edge, corner radius 185. Rendered to
+       AppIcon.icns by scripts/make-icon.sh. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3d44"/>
+      <stop offset="1" stop-color="#16171a"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d9dbe0"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="2"/>
+  <g filter="url(#shadow)">
+    <!-- bell body -->
+    <path d="M512 262
+             c-24 0 -42 18 -42 40 v10
+             c-92 20 -150 98 -150 196 v104
+             c0 30 -14 56 -40 76 l-14 11
+             c-14 11 -6 33 12 33 h468
+             c18 0 26 -22 12 -33 l-14 -11
+             c-26 -20 -40 -46 -40 -76 v-104
+             c0 -98 -58 -176 -150 -196 v-10
+             c0 -22 -18 -40 -42 -40 z" fill="url(#bell)"/>
+    <!-- clapper -->
+    <path d="M446 752 a66 66 0 0 0 132 0 z" fill="url(#bell)"/>
+  </g>
+  <!-- the answer dot -->
+  <circle cx="694" cy="318" r="78" fill="#ffcc00" stroke="#16171a" stroke-width="22"/>
+</svg>

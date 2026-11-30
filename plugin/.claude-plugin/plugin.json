@@ -1,0 +1,6 @@
+{
+  "name": "notify",
+  "version": "0.5.5",
+  "description": "Ask the person through a native macOS notification (Notify.app) and get the answer as JSON, without blocking the session. Optional: a 'Claude needs you' notice when a session waits for input or a permission.",
+  "license": "MIT"
+}

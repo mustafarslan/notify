@@ -1,0 +1,5 @@
+.build/
+dist/
+signing/release.env
+*.provisionprofile
+__pycache__/

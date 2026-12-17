@@ -102,7 +102,7 @@ signed: there is no Developer ID build yet, so a sender's name leads the title i
 
 ## Documentation
 
-[Usage](docs/usage.md) · ["Claude needs you"](docs/needs-you.md) · [Frozen-banner counter](docs/freeze-check.md) ·
+[Usage and MCP](docs/usage.md) · ["Claude needs you"](docs/needs-you.md) · [Frozen-banner counter](docs/freeze-check.md) ·
 [Releases, signing and requirements](docs/development.md)
 
 ## Development

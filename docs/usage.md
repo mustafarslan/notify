@@ -83,3 +83,18 @@ notify ask '{"title":"Deploy?","message":"Build 412 is green.","options":["Deplo
   ```
 
   Anything the call states itself wins.
+
+## MCP server (for other apps)
+
+`notify mcp` is a stdio MCP server with two tools:
+- **`ask`:** the same fields and answer as `notify ask`. It waits for the person and sends a
+  progress notification every minute, so a client's idle timeout doesn't end it. A cancelled call
+  takes its question off the screen.
+- **`notify`:** a plain notice.
+
+It's for MCP apps that can't run a background shell, such as Claude Desktop or Cursor. Inside
+Claude Code, `notify ask` in the background is better. Add it to an app's MCP config:
+
+```json
+{"mcpServers": {"notify": {"command": "/Applications/Notify.app/Contents/MacOS/notify", "args": ["mcp"]}}}
+```

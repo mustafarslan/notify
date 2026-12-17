@@ -87,12 +87,13 @@ macOS may ask once more to allow Notify.
 
 | Path | What |
 |---|---|
-| `Sources/NotifyCore` | requests, results, arguments, the socket (shared) |
-| `Sources/NotifyAgent` | the app: notifications, sender style, setup window, login item |
-| `Sources/notify` | the command |
+| `Sources/NotifyCore` | requests, results, arguments, launch guards, the socket (shared) |
+| `Sources/NotifyAgent` | the app: notifications, the multi-select panel, sender style, setup window, login item |
+| `Sources/notify` | the command, including opening, resuming and starting sessions |
 | `Sources/notify-tests` | checks: `swift run notify-tests` |
 | `scripts/` | `install.sh` (the release installer), `build-app.sh`, `install-local.sh`, `release.sh`, `check.sh` |
 | `.github/workflows/` | the release build |
 | `scripts/live/` | the live MCP check run by `check.sh --live` (posts real notifications) |
 | `plugin/` | the Claude Code plugin: skills, hooks and their tests |
+| `docs/` | usage, needs-you, the freeze counter and this page |
 | `signing/` | entitlements, and your `release.env` (not in git) |

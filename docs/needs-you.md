@@ -4,7 +4,7 @@
 
 - It shows when a session needs your approval (add `idle` for "waiting for your next message").
 - **Allow / Deny on the banner** when you're at the Mac but not looking at that session's terminal.
-  - Claude shows its own prompt only after the hook ends, so the banner holds it back for at
+  - The banner holds Claude's own approval prompt back while it waits, for at
     most `hold=N` seconds (default 45; `/notify:needs-you on hold=0` turns banner answers off).
   - The hold ends at once when you switch to that terminal, and when Claude ends the hook (Esc).
   - **Allow is offered only for a request shown whole:** one short line. File writes and edits,

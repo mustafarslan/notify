@@ -16,10 +16,17 @@ def questions(tool_input):
     return qs if ok else []
 
 
+def askable(q):
+    """Whether `notify ask` accepts these options (its limit and reserved labels)."""
+    reserved = {"Back", "Details…", "Open session", "Resume session"}
+    labels = [str(o.get("label") or "") for o in q.get("options") or [] if isinstance(o, dict)]
+    return len(labels) <= 10 and all(x.strip() and x not in reserved for x in labels)
+
+
 def request(index, seconds):
     data = json.load(sys.stdin)
     qs = questions(data.get("tool_input") or {})
-    if index >= len(qs):
+    if index >= len(qs) or not all(askable(q) for q in qs):
         return
     q = qs[index]
     options = [o for o in q.get("options") or [] if isinstance(o, dict) and o.get("label")]

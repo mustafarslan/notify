@@ -35,9 +35,10 @@ enum Sessions {
         let host = hostApp(of: s.pid)
         let id = host?.bundleIdentifier ?? ""
         if let host, id.hasPrefix("com.microsoft.VSCode"), let app = host.bundleURL, !s.cwd.isEmpty {
-            // Raises the window that has this folder open. One terminal inside it can't be picked.
+            // Raises the window that has this folder open, or opens one. Never --reuse-window: that
+            // puts the folder into whichever window was used last. One terminal inside can't be picked.
             let code = app.appendingPathComponent("Contents/Resources/app/bin/code").path
-            _ = run(code, ["--reuse-window", s.cwd], timeout: 10)
+            _ = run(code, [s.cwd], timeout: 10)
             return AppActivation.activate(host)
         }
         if host == nil || id == "com.apple.Terminal", selectTab(of: s.pid) { return true }
@@ -117,21 +118,24 @@ enum Sessions {
         return NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue ?? ""
     }
 
+    /// The tool's output when it ends well within `timeout`. Into a file, not a pipe: a child it
+    /// leaves behind would hold a pipe open, and a long output would fill it.
     static func run(_ tool: String, _ args: [String], timeout: TimeInterval) -> String? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("notify-run-\(UUID().uuidString)")
+        guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let out = try? FileHandle(forWritingTo: url) else { return nil }
+        defer { try? out.close(); try? FileManager.default.removeItem(at: url) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
-        let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
-        // Read while it runs: a long list would fill the pipe and stall it.
-        let kill = DispatchWorkItem { p.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: kill)
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        kill.cancel()
-        return p.terminationReason == .exit ? String(decoding: data, as: UTF8.self) : nil
+        let deadline = Date().addingTimeInterval(timeout)
+        while p.isRunning && Date() < deadline { usleep(20_000) }
+        if p.isRunning { kill(p.processIdentifier, SIGKILL); return nil }
+        guard p.terminationStatus == 0, let data = try? Data(contentsOf: url) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 }
 

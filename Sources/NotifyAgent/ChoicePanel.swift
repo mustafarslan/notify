@@ -15,13 +15,13 @@ final class ChoicePanel: NSObject, NSWindowDelegate {
     private let model = Model()
     private var done: ((_ picked: [Int], _ other: String) -> Void)?
 
-    init(title: String, subtitle: String?, choices: [String],
+    init(title: String, subtitle: String?, prompt: String, choices: [String],
          done: @escaping (_ picked: [Int], _ other: String) -> Void) {
         panel = KeyPanel(contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         self.done = done
         super.init()
-        let view = ChoiceView(model: model, title: title, subtitle: subtitle, choices: choices,
+        let view = ChoiceView(model: model, title: title, subtitle: subtitle, prompt: prompt, choices: choices,
                               send: { [weak self] in self?.send() }, cancel: { [weak self] in self?.panel.close() })
         panel.contentViewController = NSHostingController(rootView: view)
         panel.title = "Notify"
@@ -55,7 +55,8 @@ final class ChoicePanel: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         let callback = done
         done = nil
-        callback?([], "")
+        // After this returns: finishing the question releases this panel.
+        if let callback { Task { @MainActor in callback([], "") } }
     }
 }
 
@@ -67,6 +68,7 @@ private struct ChoiceView: View {
     @ObservedObject var model: ChoicePanel.Model
     let title: String
     let subtitle: String?
+    let prompt: String
     let choices: [String]
     let send: () -> Void
     let cancel: () -> Void
@@ -75,6 +77,7 @@ private struct ChoiceView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
             if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
+            Text(prompt).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
                 Toggle(isOn: Binding(get: { model.picked.contains(i) },
                                      set: { on in if on { model.picked.insert(i) } else { model.picked.remove(i) } })) {

@@ -219,6 +219,7 @@ public enum Ask {
         if multi {
             n.message += "\n" + numbered(req.options ?? [])
             n.choices = req.options
+            n.prompt = req.message
         }
         return n
     }

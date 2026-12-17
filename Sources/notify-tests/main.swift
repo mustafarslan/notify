@@ -257,6 +257,9 @@ do {
     expect(ClaudeHistory.directory(ofSession: id, config: config) == project, "a session's directory comes from its transcript")
     expect(ClaudeHistory.directory(ofSession: "../\(id)", config: config) == nil, "only a UUID is looked up")
     expect(ClaudeHistory.knownDirectory(project, config: config) == project, "a directory with history")
+    let twin = root.appendingPathComponent("my-project").path
+    try FileManager.default.createDirectory(atPath: twin, withIntermediateDirectories: true)
+    expect(ClaudeHistory.knownDirectory(twin, config: config) == nil, "same folder name, no transcript there: not offered")
     expect(ClaudeHistory.knownDirectory(other, config: config) == nil, "no history: not offered")
     expect(ClaudeHistory.knownDirectory("my project", config: config) == nil, "relative paths: not offered")
 } catch { expect(false, "history setup: \(error)") }

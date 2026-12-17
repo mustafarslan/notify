@@ -44,6 +44,8 @@ public struct NoticeRequest: Codable, Equatable, Sendable {
     public var level: String?
     /// A multi-select: the button labelled Ask.chooseLabel opens a panel with these as checkboxes.
     public var choices: [String]?
+    /// The question itself, without the numbered list, for the panel.
+    public var prompt: String?
     /// Buttons that only work on an unlocked Mac.
     public var protected: [String]?
 

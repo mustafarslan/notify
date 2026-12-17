@@ -185,7 +185,8 @@ can_answer() { "$1" --version 2>/dev/null | grep -Eq '^notify ([1-9][0-9]*\.|0\.
 # reply box. Claude Code (seen in 2.1.351) shows its own question in the terminal while this hook
 # runs and takes whichever answer comes first, so the banner may wait up to 5 minutes. It goes when
 # the person switches to that terminal, answers there (PostToolUse) or says no (the watcher).
-# Prints the answers only when every question got one.
+# Prints the answers only when every question got one. Returns 1 when the banner can't ask these
+# questions at all, so the caller posts the plain notice instead.
 answer_on_banner() {
   local nb="$1" tty="$2" k="$3" i=0 req out answers apid left up
   local end=$(( $(date +%s) + 300 )) group="needs-you-${sid:0:8}" helper="$here/needs-you-question.py"
@@ -198,17 +199,23 @@ answer_on_banner() {
   trap 'kill "$apid" 2>/dev/null; rm -f "$out" "$answers" "$up"; exit 0' TERM HUP INT
   start_watcher
   while :; do
-    left=$(( end - $(date +%s) )); [ "$left" -gt 0 ] || break
+    left=$(( end - $(date +%s) ))
     req="$(printf '%s' "$input" | SID="$sid" GROUP="$group" /usr/bin/python3 -I "$helper" request "$i" "$left" 2>/dev/null)"
+    if [ -z "$req" ] && [ "$i" = 0 ]; then
+      trap - TERM HUP INT
+      rm -f "$out" "$answers" "$up" "$marks/${sid:0:8}" "$marks/${sid:0:8}.question"
+      return 1
+    fi
     if [ -z "$req" ]; then
       # No question left: hand over the answers (the helper refuses an incomplete set).
-      if [ "$i" -gt 0 ] && printf '%s' "$input" | /usr/bin/python3 -I "$helper" decision "$answers" 2>/dev/null; then
+      if printf '%s' "$input" | /usr/bin/python3 -I "$helper" decision "$answers" 2>/dev/null; then
         state done "$k" >/dev/null
         rm -f "$marks/${sid:0:8}" "$marks/${sid:0:8}.question"
         note "question: answered on the banner"
       fi
       break
     fi
+    [ "$left" -gt 0 ] || break                              # out of time, questions left
     quiet && break
     [ -e "$marks/${sid:0:8}.question" ] || break            # cleared meanwhile: answered in the terminal
     NOTIFY_PARENT_PID=$$ "$nb" ask "$req" >"$out" 2>/dev/null </dev/null &
@@ -292,7 +299,7 @@ case "${1:-}" in
       case "$k" in *"|AskUserQuestion")
         if [ "$(hold_seconds)" -gt 0 ] && can_answer "$nb"; then
           tty="$(session_tty)"
-          if [ "$(where "$nb" "$tty")" = elsewhere ]; then answer_on_banner "$nb" "$tty" "$k"; exit 0; fi
+          if [ "$(where "$nb" "$tty")" = elsewhere ]; then answer_on_banner "$nb" "$tty" "$k" && exit 0; fi
         fi ;;
       esac
       question_notice "$nb"; exit 0 ;;

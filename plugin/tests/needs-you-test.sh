@@ -494,6 +494,12 @@ out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0)"
 [ -z "$out" ] && ok || fail "questions unanswered: no decision"
 out="$(run_hook --mark-tool "$two" FAKE_WHERE=watching FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
 [ -z "$out" ] && ok || fail "questions while watching the terminal: no decision"
+qlog="$work/calls.$((runs+1)).log"
+out="$(run_hook --mark-tool '{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Where?","options":[{"label":"Back"}]}]}}' FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0)"
+runs=$((runs+1))
+log="$qlog"
+posted
+[ -z "$out" ] && grep -q 'Claude has a question' "$qlog" && ok || fail "a question the banner can't ask: the plain notice instead"
 echo "approvals hold=0" >"$work/home/.config/notify/needs-you.on"
 out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
 [ -z "$out" ] && ok || fail "hold=0: questions are not answered from the banner"

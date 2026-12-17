@@ -23,12 +23,26 @@ public enum ClaudeHistory {
         String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
     }
 
-    /// `path` in canonical form, when Claude Code has a session history for it.
+    /// `path` in canonical form, when a saved session ran there. The folder name alone isn't
+    /// proof: "a/b", "a-b" and "a_b" share one.
     public static func knownDirectory(_ path: String, config: URL = configDir()) -> String? {
-        let full = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+        guard path.hasPrefix("/") || path.hasPrefix("~/") else { return nil }
+        let full = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().path
         guard safeDirectory(full) else { return nil }
-        let history = config.appendingPathComponent("projects/\(projectKey(full))").path
-        return FileManager.default.fileExists(atPath: history) ? full : nil
+        let folder = config.appendingPathComponent("projects/\(projectKey(full))")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let ran = names.contains { $0.hasSuffix(".jsonl") && directories(in: folder.appendingPathComponent($0)).contains(full) }
+        return ran ? full : nil
+    }
+
+    /// The working directories named at the start of a transcript.
+    private static func directories(in transcript: URL) -> [String] {
+        guard let handle = try? FileHandle(forReadingFrom: transcript) else { return [] }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 1 << 18)) ?? Data()
+        return head.split(separator: 0x0A).compactMap { line in
+            (try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any])?["cwd"] as? String
+        }
     }
 
     /// The directory a saved session ran in, from its transcript; nil when there is none.
@@ -36,16 +50,9 @@ public enum ClaudeHistory {
         guard isSessionID(id) else { return nil }
         let projects = config.appendingPathComponent("projects")
         for folder in (try? FileManager.default.contentsOfDirectory(atPath: projects.path)) ?? [] {
-            let file = projects.appendingPathComponent("\(folder)/\(id).jsonl")
-            guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
-            defer { try? handle.close() }
-            let head = (try? handle.read(upToCount: 1 << 18)) ?? Data()
-            for line in head.split(separator: 0x0A) {
-                guard let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                      let cwd = entry["cwd"] as? String else { continue }
-                // The folder must be the one the transcript sits in: a session can cd elsewhere.
-                if projectKey(cwd) == folder && safeDirectory(cwd) { return cwd }
-            }
+            // The folder must be the one the transcript sits in: a session can cd elsewhere.
+            if let cwd = directories(in: projects.appendingPathComponent("\(folder)/\(id).jsonl"))
+                .first(where: { projectKey($0) == folder && safeDirectory($0) }) { return cwd }
         }
         return nil
     }

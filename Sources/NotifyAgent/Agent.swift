@@ -350,7 +350,8 @@ final class Agent: NSObject {
     private func choose(_ id: String) {
         guard let p = pending[id], let choices = p.request.choices else { return }
         if let open = p.panel { open.present(); return }
-        let panel = ChoicePanel(title: p.request.title, subtitle: p.request.subtitle, choices: choices) { [weak self] picked, other in
+        let panel = ChoicePanel(title: p.request.title, subtitle: p.request.subtitle,
+                                prompt: p.request.prompt ?? p.request.message, choices: choices) { [weak self] picked, other in
             // Closed without a choice: ask again, like a click on the body.
             let result = picked.isEmpty && other.isEmpty
                 ? NoticeResult(.contentsClicked)
@@ -361,8 +362,9 @@ final class Agent: NSObject {
         panel.present()
     }
 
-    /// A multi-select panel is open: a reopen of the app must not bring the setup window up.
-    var isChoosing: Bool { pending.values.contains { $0.panel != nil } }
+    /// A multi-select is waiting: the reopen that "Choose…" causes can arrive before the click does,
+    /// and must not bring the setup window up. (`notify setup` asks for it over the socket.)
+    var isChoosing: Bool { pending.values.contains { $0.request.choices != nil } }
 
     fileprivate func received(id: String, action: String, text: String?) {
         guard let p = pending[id] else { return }   // already answered, timed out or removed

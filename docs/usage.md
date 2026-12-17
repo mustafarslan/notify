@@ -55,7 +55,7 @@ notify ask '{"title":"Deploy?","message":"Build 412 is green.","options":["Deplo
   | Where the session runs | What comes forward |
   |---|---|
   | Terminal.app | its window and tab |
-  | VS Code | the window that has its folder open, not one terminal inside it |
+  | VS Code | the window that has its folder open (or a new one for that folder), not one terminal inside it |
   | Claude desktop and other apps (iTerm2, Ghostty, Warp: untested) | the app, not one tab or conversation |
   | [Aero](https://github.com/mustafarslan/aero) | the Aero that runs it |
   | in the background | a new Terminal window with `claude attach` |

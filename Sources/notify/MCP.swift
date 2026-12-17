@@ -170,6 +170,7 @@ final class MCPServer: @unchecked Sendable {
                 "options": ["type": "array", "items": ["type": "string"], "maxItems": Ask.maxOptions,
                             "description": "Answers, in order (up to 10). Omit for a typed answer"],
                 "allow_text": ["type": "boolean", "description": "Add a reply box (default: true when there are no options)"],
+                "multi": ["type": "boolean", "description": "Let the person pick several options; the answer has `answers` and `indices`"],
                 "details": ["type": "string", "description": "Longer text, shown on 'Details…'"],
                 "timeout": ["type": "integer", "minimum": 0, "description": "Seconds before giving up (0 = never)"],
                 "sound": ["description": "true, false, or a sound name such as Glass"],

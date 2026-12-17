@@ -193,6 +193,36 @@ if let (res, posted, _) = perform(#"{"message":"Merge?","options":["Merge"]}"#, 
                                   Array(repeating: NoticeResult(.contentsClicked), count: 20)) {
     expect(posted.count == 8 && res.status == .closed, "endless body clicks stop after 8 notices")
 }
+// Multi-select: no button per option, a numbered body, numbers or checkboxes give the same answer.
+let multiAsk = #"{"message":"Which?","options":["Lint","Test","Deploy","Docs"],"multi":true}"#
+if let r = try? askReq(multiAsk) {
+    let n = Ask.notice(r, sessionName: nil, sessionKnown: true)
+    expect(n.actions == ["Choose…", "Details…", "Open session"], "multi: Choose…, Details… for a long list, no option buttons")
+    expect(n.message == "Which?\n1. Lint\n2. Test\n3. Deploy\n4. Docs" && n.replyPlaceholder == "Numbers, e.g. 1,3",
+           "multi: numbered body and a reply box")
+    expect(n.choices == ["Lint", "Test", "Deploy", "Docs"], "multi: the panel gets the options")
+    expect(Ask.detailsNotice(r, sessionName: nil, sessionKnown: false).actions == ["Back", "Choose…"], "multi details buttons")
+    let both = AskResult(.answered, answer: "Lint, Deploy", answers: ["Lint", "Deploy"], indices: [0, 2])
+    for typed in ["1,3", "3 1", " 1, 3, 3 "] {
+        expect(Ask.step(NoticeResult(.replied, value: typed), r, session: nil) == .done(both), "typed \(typed)")
+    }
+    expect(Ask.step(NoticeResult(.chosen, indices: [2, 0]), r, session: nil) == .done(both), "the panel gives the same answer")
+    expect(Ask.step(NoticeResult(.chosen, value: "also this", indices: [1]), r, session: nil) ==
+           .done(AskResult(.answered, answer: "Test, also this", answers: ["Test", "also this"], indices: [1])), "Other comes last")
+    expect(Ask.step(NoticeResult(.chosen, value: "none of them", indices: []), r, session: nil) ==
+           .done(AskResult(.typed, answer: "none of them")), "only Other: typed")
+    for bad in ["5", "0", "lint", ""] {
+        expect(Ask.step(NoticeResult(.replied, value: bad), r, session: nil) == .unreadable(AskResult(.typed, answer: bad)),
+               "unreadable: \(bad)")
+    }
+} else { expect(false, "a multi ask parses") }
+if let (res, posted, _) = perform(multiAsk, live: false, [NoticeResult(.replied, value: "nine"), NoticeResult(.replied, value: "2")]) {
+    expect(posted.count == 2 && posted[1].message.hasPrefix("Reply with numbers") && res.indices == [1], "one hint, then the answer")
+}
+if let (res, posted, _) = perform(multiAsk, live: false, [NoticeResult(.replied, value: "x"), NoticeResult(.replied, value: "y")]) {
+    expect(posted.count == 2 && res == AskResult(.typed, answer: "y", session: "sid-1"), "unreadable twice: the text is handed over")
+}
+expectThrows("multi without options") { _ = try askReq(#"{"message":"m","multi":true}"#) }
 let detailAsk = #"{"message":"Merge?","options":["Merge","Not yet"],"details":"3 files"}"#
 if let (res, posted, _) = perform(detailAsk, live: true, [NoticeResult(.actionClicked, value: "Details…"),
         NoticeResult(.actionClicked, value: "Back"), NoticeResult(.actionClicked, value: "Merge")]) {

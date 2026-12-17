@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening Notify.app again (Finder, `notify setup` while it runs) shows the setup window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // "Choose…" brings the app forward too; that isn't a request for the setup window.
+        if Agent.shared.isChoosing { return false }
         showSetup()
         return true
     }

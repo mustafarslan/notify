@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="notify">
+  <rect width="128" height="128" rx="28" fill="#15181f"/>
+  <g transform="translate(64 64) scale(0.148) translate(-512 -502)">
+  <!-- bubble -->
+  <path d="M348 204H676A136 136 0 0 1 812 340V568A136 136 0 0 1 676 704H428C372 746 312 786 258 800C242 804 232 792 238 776C254 736 264 700 252 664A136 136 0 0 1 212 568V340A136 136 0 0 1 348 204Z" fill="#f4f6f9"/>
+  <!-- question mark -->
+  <path d="M424 368C424 310 462 282 514 282C570 282 606 316 606 366C606 414 564 434 536 452C518 464 512 476 512 500" fill="none" stroke="#161920" stroke-width="78" stroke-linecap="round"/>
+  <!-- the waiting dot -->
+  <circle cx="512" cy="612" r="54" fill="#e85a47"/>
+  </g>
+</svg>

@@ -252,13 +252,16 @@ final class Agent: NSObject {
         var key = notice.actions.joined(separator: "\u{1F}")
         if let r = notice.replyPlaceholder { key += "\u{1E}reply:" + r }
         if notice.choices != nil { key += "\u{1E}choose" }
+        if let p = notice.protected { key += "\u{1E}protected:" + p.joined(separator: "\u{1F}") }
         // A stable digest: Swift's hashValue changes every launch, which would pile up categories.
         let id = "notify." + SHA256.hash(data: Data(key.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         if categories[id] == nil {
             var actions: [UNNotificationAction] = notice.actions.enumerated().map {
                 // Choose… opens a window, so it brings the app forward.
-                UNNotificationAction(identifier: "a\($0.offset)", title: $0.element,
-                                     options: notice.choices != nil && $0.element == Ask.chooseLabel ? [.foreground] : [])
+                var options: UNNotificationActionOptions = []
+                if notice.choices != nil && $0.element == Ask.chooseLabel { options.insert(.foreground) }
+                if notice.protected?.contains($0.element) == true { options.insert(.authenticationRequired) }
+                return UNNotificationAction(identifier: "a\($0.offset)", title: $0.element, options: options)
             }
             if let ph = notice.replyPlaceholder {
                 actions.append(UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],

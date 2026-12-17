@@ -223,6 +223,47 @@ if let (res, posted, _) = perform(multiAsk, live: false, [NoticeResult(.replied,
     expect(posted.count == 2 && res == AskResult(.typed, answer: "y", session: "sid-1"), "unreadable twice: the text is handed over")
 }
 expectThrows("multi without options") { _ = try askReq(#"{"message":"m","multi":true}"#) }
+// Resume and New session: a launcher button, shown with its directory and locked behind unlock.
+func performLaunch(_ openOK: Bool, _ script: [NoticeResult]) -> (AskResult, [NoticeRequest], Int) {
+    var posted: [NoticeRequest] = [], opened = 0, next = script.makeIterator()
+    let l = Ask.Launcher(label: Ask.resumeLabel, place: "~/p", open: { opened += 1; return openOK })
+    let res = Ask.perform(try! askReq(#"{"message":"Done.","options":["ok"]}"#), sessionID: "s", live: nil, launchers: [l]) {
+        posted.append($0); return next.next() ?? NoticeResult(.timeout)
+    }
+    return (res, posted, opened)
+}
+do {
+    let (res, posted, opened) = performLaunch(true, [NoticeResult(.actionClicked, value: "Resume session")])
+    expect(posted[0].actions == ["ok", "Resume session"] && posted[0].message == "Done.\nResume session: ~/p", "launcher shown with its place")
+    expect(posted[0].protected == ["Resume session"], "launching needs an unlocked Mac")
+    expect(res.status == .openedSession && opened == 1, "Resume session launches once")
+    let (res2, posted2, _) = performLaunch(false, [NoticeResult(.actionClicked, value: "Resume session"), NoticeResult(.actionClicked, value: "ok")])
+    expect(posted2.count == 2 && posted2[1].actions == ["ok"] && res2.answer == "ok", "a failed launch asks again without the button")
+}
+expectThrows("reserved Resume label") { _ = try askReq(#"{"message":"m","options":["Resume session"],"session":{"id":"x"}}"#) }
+
+// What a launch button may run: a UUID session, in a directory Claude has worked in.
+do {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().appendingPathComponent("nt-history-\(getpid())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appendingPathComponent("my project").standardizedFileURL.path
+    let other = root.appendingPathComponent("other").standardizedFileURL.path
+    let history = root.appendingPathComponent("config/projects/\(ClaudeHistory.projectKey(project))")
+    let id = "0b0f5f3e-1111-2222-3333-444455556666"
+    for dir in [project, other, history.path] { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+    let lines = #"{"type":"mode"}"# + "\n" + "{\"cwd\":\"\(project)\"}\n"
+    try Data(lines.utf8).write(to: history.appendingPathComponent("\(id).jsonl"))
+    let config = root.appendingPathComponent("config")
+    expect(ClaudeHistory.directory(ofSession: id, config: config) == project, "a session's directory comes from its transcript")
+    expect(ClaudeHistory.directory(ofSession: "../\(id)", config: config) == nil, "only a UUID is looked up")
+    expect(ClaudeHistory.knownDirectory(project, config: config) == project, "a directory with history")
+    expect(ClaudeHistory.knownDirectory(other, config: config) == nil, "no history: not offered")
+    expect(ClaudeHistory.knownDirectory("my project", config: config) == nil, "relative paths: not offered")
+} catch { expect(false, "history setup: \(error)") }
+expect(HostApp.bundlePath(of: "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper")
+       == "/Applications/Visual Studio Code.app", "a helper belongs to the outermost app")
+expect(HostApp.bundlePath(of: "/bin/zsh") == nil, "no app")
+
 let detailAsk = #"{"message":"Merge?","options":["Merge","Not yet"],"details":"3 files"}"#
 if let (res, posted, _) = perform(detailAsk, live: true, [NoticeResult(.actionClicked, value: "Details…"),
         NoticeResult(.actionClicked, value: "Back"), NoticeResult(.actionClicked, value: "Merge")]) {

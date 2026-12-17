@@ -9,34 +9,73 @@ struct ClaudeSession {
     let name: String
     let pid: Int
     let background: Bool
+    let cwd: String
 }
 
 enum Sessions {
-    /// The live session with this id, or nil (not running, or `claude` unavailable).
-    static func find(_ id: String) -> ClaudeSession? {
+    /// The running sessions; nil when `claude` can't say (so nothing is assumed to have ended).
+    static func list() -> [ClaudeSession]? {
         guard let out = run("/usr/bin/env", ["claude", "agents", "--json"], timeout: 15),
               let list = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [[String: Any]] else { return nil }
-        for s in list where (s["sessionId"] as? String) == id {
+        return list.compactMap { s in
+            guard let id = s["sessionId"] as? String else { return nil }
             return ClaudeSession(id: id, name: (s["name"] as? String) ?? "", pid: (s["pid"] as? Int) ?? 0,
-                                 background: (s["kind"] as? String) == "background")
+                                 background: (s["kind"] as? String) == "background", cwd: (s["cwd"] as? String) ?? "")
+        }
+    }
+
+    /// Brings the session forward, wherever it runs: its Terminal tab (matched by tty), its VS Code
+    /// window, or else the app that hosts it. A background session gets a new Terminal window
+    /// attached to it. Runs from this command, not from Notify.app, so the person's existing
+    /// Terminal permissions apply and Notify needs no extra permission.
+    static func open(_ s: ClaudeSession) -> Bool {
+        if s.background {
+            return terminal("\"claude attach \" & quoted form of \(literal(String(s.id.prefix(8))))")
+        }
+        let host = hostApp(of: s.pid)
+        let id = host?.bundleIdentifier ?? ""
+        if let host, id.hasPrefix("com.microsoft.VSCode"), let app = host.bundleURL, !s.cwd.isEmpty {
+            // Raises the window that has this folder open. One terminal inside it can't be picked.
+            let code = app.appendingPathComponent("Contents/Resources/app/bin/code").path
+            _ = run(code, ["--reuse-window", s.cwd], timeout: 10)
+            return AppActivation.activate(host)
+        }
+        if host == nil || id == "com.apple.Terminal", selectTab(of: s.pid) { return true }
+        return host.map(AppActivation.activate) ?? false
+    }
+
+    /// Runs claude in a new Terminal window in `directory`: `claude`, or `claude --resume <id>`.
+    static func launch(in directory: String, resume id: String?) -> Bool {
+        let tail = id.map { " & \" --resume \" & quoted form of \(literal($0))" } ?? ""
+        return terminal("\"cd \" & quoted form of \(literal(directory)) & \" && claude\"" + tail)
+    }
+
+    /// The app a process runs under: the nearest ancestor inside a .app that is a regular running app.
+    static func hostApp(of pid: Int) -> NSRunningApplication? {
+        guard let out = run("/bin/ps", ["-axo", "pid=,ppid="], timeout: 5) else { return nil }
+        var parents: [Int: Int] = [:]
+        for line in out.split(separator: "\n") {
+            let f = line.split(separator: " ").compactMap { Int($0) }
+            if f.count == 2 { parents[f[0]] = f[1] }
+        }
+        var p = pid
+        for _ in 0..<20 {
+            guard p > 1 else { return nil }
+            var buf = [CChar](repeating: 0, count: 4096)
+            if proc_pidpath(Int32(p), &buf, UInt32(buf.count)) > 0,
+               let bundle = HostApp.bundlePath(of: String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)),
+               let app = NSWorkspace.shared.runningApplications.first(where: {
+                   $0.activationPolicy == .regular && $0.bundleURL?.path == bundle
+               }) {
+                return app
+            }
+            p = parents[p] ?? 0
         }
         return nil
     }
 
-    /// Brings the session forward: its Terminal tab (matched by tty), or for a background session
-    /// a new Terminal window attached to it. Runs from this command, not from Notify.app, so the
-    /// person's existing Terminal permissions apply and Notify needs no extra permission.
-    static func open(_ s: ClaudeSession) -> Bool {
-        if s.background {
-            return osa("""
-            tell application "Terminal"
-              activate
-              do script "claude attach \(String(s.id.prefix(8)))"
-            end tell
-            return "ok"
-            """) == "ok"
-        }
-        guard let tty = run("/bin/ps", ["-o", "tty=", "-p", String(s.pid)], timeout: 5)?
+    private static func selectTab(of pid: Int) -> Bool {
+        guard let tty = run("/bin/ps", ["-o", "tty=", "-p", String(pid)], timeout: 5)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !tty.isEmpty, tty != "??" else { return false }
         return osa("""
         tell application "Terminal"
@@ -58,6 +97,21 @@ enum Sessions {
         """) == "ok"
     }
 
+    /// `command` is an AppleScript expression; anything variable in it goes through `quoted form of`.
+    private static func terminal(_ command: String) -> Bool {
+        osa("""
+        tell application "Terminal"
+          activate
+          do script (\(command))
+        end tell
+        return "ok"
+        """) == "ok"
+    }
+
+    private static func literal(_ s: String) -> String {
+        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     private static func osa(_ script: String) -> String {
         var err: NSDictionary?
         return NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue ?? ""
@@ -71,10 +125,13 @@ enum Sessions {
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
-        let deadline = Date().addingTimeInterval(timeout)
-        while p.isRunning && Date() < deadline { usleep(50_000) }
-        if p.isRunning { p.terminate(); return nil }
-        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        // Read while it runs: a long list would fill the pipe and stall it.
+        let kill = DispatchWorkItem { p.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: kill)
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        kill.cancel()
+        return p.terminationReason == .exit ? String(decoding: data, as: UTF8.self) : nil
     }
 }
 
@@ -98,23 +155,42 @@ func readAskRequest(file: String?, inline: String?) -> AskRequest {
 /// How "Open session" brings the asking session forward:
 /// - inside Aero (Aero.inAeroTerminal): Aero itself comes forward, where the person sees that session's
 ///   row. Its sessions live in Aero's own terminals, so no Terminal tab or `claude attach` window.
-/// - otherwise: the session found in `claude agents`, in its Terminal tab or a new attached window.
+/// - otherwise: the session found in `claude agents`, in its Terminal tab, its app or a new attached
+///   window (Sessions.open).
+/// "Resume session" is offered for a session the request names that has ended, never for the one
+/// this command runs in; "New session" for `session.new_in`.
 func performAsk(_ req: AskRequest, post: (NoticeRequest) -> NoticeResult) -> AskResult {
-    let sessionID = req.session?.id ?? ProcessInfo.processInfo.environment["CLAUDE_CODE_SESSION_ID"]
-    let live: Ask.LiveSession?
+    let own = ProcessInfo.processInfo.environment["CLAUDE_CODE_SESSION_ID"]
+    let sessionID = req.session?.id ?? own
+    let offered = req.openSession ?? true
+    var live: Ask.LiveSession?
+    var launchers: [Ask.Launcher] = []
     if Aero.inAeroTerminal() {
         // The Aero that owns this terminal, still running and still an Aero (pid reuse); else no button.
         // Aero has no name for the row outside itself: its worktree folder (<repo>-<name>) reads well.
         let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
         live = sessionID == nil ? nil : AeroApp.owner().map { app in
-            Ask.LiveSession(name: folder, open: { onMain { AeroApp.activate(app) } })
+            Ask.LiveSession(name: folder, open: { onMain { AppActivation.activate(app) } })
         }
-    } else {
-        live = sessionID.flatMap { Sessions.find($0) }.map { s in
-            Ask.LiveSession(name: s.name, open: { onMain { Sessions.open(s) } })
+    } else if let id = sessionID, let running = Sessions.list() {
+        if let s = running.first(where: { $0.id == id }) {
+            live = Ask.LiveSession(name: s.name, open: { onMain { Sessions.open(s) } })
+        } else if offered, id != own, let dir = ClaudeHistory.directory(ofSession: id) {
+            launchers.append(Ask.Launcher(label: Ask.resumeLabel, place: (dir as NSString).abbreviatingWithTildeInPath) {
+                onMain {
+                    // Resumed elsewhere while the question waited: show that one, don't start a second.
+                    if let s = Sessions.list()?.first(where: { $0.id == id }) { return Sessions.open(s) }
+                    return Sessions.launch(in: dir, resume: id)
+                }
+            })
         }
     }
-    return Ask.perform(req, sessionID: sessionID, live: live, post: post)
+    if let wanted = req.session?.newIn, let dir = ClaudeHistory.knownDirectory(wanted) {
+        launchers.append(Ask.Launcher(label: Ask.newSessionLabel, place: (dir as NSString).abbreviatingWithTildeInPath) {
+            onMain { Sessions.launch(in: dir, resume: nil) }
+        })
+    }
+    return Ask.perform(req, sessionID: sessionID, live: live, launchers: launchers, post: post)
 }
 
 /// Runs `body` on the main thread: NSAppleScript and LaunchServices activation belong there.
@@ -131,10 +207,12 @@ enum AeroApp {
               !app.isTerminated, Aero.isAeroBundle(app.bundleIdentifier) else { return nil }
         return app
     }
+}
 
-    /// Brings that Aero forward through LaunchServices: NSRunningApplication.activate() is
+enum AppActivation {
+    /// Brings a running app forward through LaunchServices: NSRunningApplication.activate() is
     /// cooperative since macOS 14, and a background command woken by a notification click may be
-    /// refused. It is running, so this starts nothing. True only when that same Aero came forward.
+    /// refused. It is running, so this starts nothing. True only when that same app came forward.
     static func activate(_ target: NSRunningApplication) -> Bool {
         guard let url = target.bundleURL, !target.isTerminated else { return false }
         let done = DispatchSemaphore(value: 0)

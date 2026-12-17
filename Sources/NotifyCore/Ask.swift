@@ -22,7 +22,12 @@ public struct AskRequest: Codable, Equatable, Sendable {
     public struct Session: Codable, Equatable, Sendable {
         public var id: String?
         public var name: String?
-        public init(id: String? = nil, name: String? = nil) { self.id = id; self.name = name }
+        /// Offer "New session": starts claude in this directory, one Claude has worked in before.
+        public var newIn: String?
+        enum CodingKeys: String, CodingKey { case id, name, newIn = "new_in" }
+        public init(id: String? = nil, name: String? = nil, newIn: String? = nil) {
+            self.id = id; self.name = name; self.newIn = newIn
+        }
     }
 
     public var title: String?
@@ -111,6 +116,8 @@ public enum Ask {
     public static let openSessionLabel = "Open session"
     public static let backLabel = "Back"
     public static let chooseLabel = "Choose…"
+    public static let resumeLabel = "Resume session"
+    public static let newSessionLabel = "New session"
 
     public enum Problem: Error, Equatable, CustomStringConvertible {
         case badJSON(String), emptyMessage, tooManyOptions(Int), emptyOption, reservedOption(String), badTimeout
@@ -142,7 +149,10 @@ public enum Ask {
         let opts = req.options ?? []
         if opts.count > maxOptions { throw Problem.tooManyOptions(opts.count) }
         if opts.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) { throw Problem.emptyOption }
-        if let r = opts.first(where: { [detailsLabel, openSessionLabel, backLabel].contains($0) }) {
+        var reserved = [detailsLabel, openSessionLabel, backLabel]
+        if req.session?.id != nil { reserved.append(resumeLabel) }
+        if req.session?.newIn != nil { reserved.append(newSessionLabel) }
+        if let r = opts.first(where: { reserved.contains($0) }) {
             throw Problem.reservedOption(r)
         }
         if req.multi == true && opts.isEmpty { throw Problem.multiWithoutOptions }
@@ -257,13 +267,25 @@ public enum Ask {
         public init(name: String, open: @escaping () -> Bool) { self.name = name; self.open = open }
     }
 
+    /// A button that starts Claude: "Resume session" or "New session". `place` is shown in the
+    /// notice, so the person sees where it will run before clicking.
+    public struct Launcher {
+        public let label: String
+        public let place: String
+        public let open: () -> Bool
+        public init(label: String, place: String, open: @escaping () -> Bool) {
+            self.label = label; self.place = place; self.open = open
+        }
+    }
+
     /// Shows the question (and its Details on request), waits, and returns the answer. `post` hands
     /// one notice over and returns how it ended; `live` is nil when the session can't be brought
     /// forward, and then no Open session button is offered. `opened_session` means something came
     /// forward: when opening fails, the question comes back without the button.
-    public static func perform(_ req: AskRequest, sessionID: String?, live: LiveSession?,
+    public static func perform(_ req: AskRequest, sessionID: String?, live: LiveSession?, launchers: [Launcher] = [],
                                post: (NoticeRequest) -> NoticeResult) -> AskResult {
         var live = live
+        var launchers = launchers
         let sessionName = req.session?.name ?? live.flatMap { $0.name.isEmpty ? nil : $0.name }
         // A notice whose only button is Open session ("Claude needs you"): a click on its body
         // means the same, as with a message banner. A real question keeps the question up instead.
@@ -278,7 +300,19 @@ public enum Ask {
             if hinted {
                 notice.message = "Reply with numbers, like 1,3, or pick \(chooseLabel)\n" + notice.message
             }
+            for l in launchers {
+                notice.actions.append(l.label)
+                notice.message += "\n\(l.label): \(l.place)"
+            }
+            // Starting Claude needs the Mac unlocked.
+            if !launchers.isEmpty { notice.protected = launchers.map(\.label) }
             let r = post(notice)
+            if r.activationType == .actionClicked, let l = launchers.first(where: { $0.label == r.activationValue }) {
+                if l.open() { return AskResult(.openedSession, session: sessionID) }
+                launchers.removeAll { $0.label == l.label }   // it failed: ask again without it
+                showDetails = false
+                continue
+            }
             // A notice with nothing to answer (no buttons, no reply box): a click on it dismisses it.
             if r.activationType == .contentsClicked && !notice.isQuestion {
                 return AskResult(.closed, session: sessionID)

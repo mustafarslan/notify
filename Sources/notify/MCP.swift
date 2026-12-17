@@ -178,6 +178,8 @@ final class MCPServer: @unchecked Sendable {
                 "sender": ["type": "object", "properties": ["name": ["type": "string"], "image": ["type": "string"]],
                            "description": "Who is asking: your app or agent name, and an image path"],
                 "group": ["type": "string", "description": "A new question in the same group replaces the old one"],
+                "session": ["type": "object", "properties": ["id": ["type": "string"], "new_in": ["type": "string"]],
+                            "description": "id: a Claude session to offer Open or Resume for; new_in: a directory to offer a New session in"],
                 "profile": ["type": "string", "description": "A saved caller profile in ~/.config/notify/profiles"],
             ]]],
         ["name": "notify",

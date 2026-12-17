@@ -42,6 +42,7 @@ notify ask '{"title": "Deploy to staging?", "message": "Build 412 is green. 3 mi
 | `sound` | `true`, `false`, or a sound name such as `"Glass"` |
 | `level` | `"active"` (default) or `"timeSensitive"` (breaks through Focus in Developer ID builds) |
 | `profile` | A caller profile in `~/.config/notify/profiles/<id>.json`: sender, sound, level, timeout |
+| `session` | `{"id": "…"}` offers Open (or, for an ended session, Resume); `{"new_in": "/dir"}` offers New session in a directory Claude has worked in |
 | `open_session` | Defaults to `true`: offers "Open session", which brings this session's Terminal forward (in an Aero session: Aero) |
 
 If a request can't be written as one quoted argument, write it to a file and run

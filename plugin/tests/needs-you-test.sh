@@ -14,7 +14,7 @@ mkdir -p "$work/bin" "$work/home/.config/notify"
 # each call); ask logs, then answers $FAKE_ANSWER after $FAKE_DELAY seconds ("" = a quick timeout).
 cat >"$work/bin/notify" <<'FAKE'
 #!/bin/bash
-[ "${1:-}" = "--version" ] && { echo "notify 0.6.0 (api 1)"; exit 0; }
+[ "${1:-}" = "--version" ] && { echo "notify ${FAKE_VERSION:-0.6.0} (api 1)"; exit 0; }
 if [ "${1:-}" = presence ]; then
   [ -n "${FAKE_LOCK_ON_PRESENCE:-}" ] && : >"$FAKE_LOCK_ON_PRESENCE"   # a self-test starts mid-hook
   w="${FAKE_WHERE:-}"; [ -f "$w" ] && w="$(cat "$w")"
@@ -473,5 +473,31 @@ import json, sys
 h = json.load(open(sys.argv[1]))["hooks"]["SessionStart"]
 sys.exit(0 if all(g.get("matcher") == "startup|resume|clear" for g in h) else 1)' "$here/../hooks/hooks.json"; then ok
 else fail "SessionStart: not on compact"; fi
+
+# AskUserQuestion answered on the banner (notify 0.8+, person elsewhere): every question, then one
+# decision that carries the answers; anything less leaves Claude's own question to the terminal.
+two='{"tool_name":"AskUserQuestion","cwd":"/x/proj","tool_input":{"questions":[{"question":"Which build?","options":[{"label":"Push","description":"d"}]},{"question":"Which steps?","multiSelect":true,"options":[{"label":"Lint"},{"label":"Test"}]}]}}'
+prewait=0; keep=0
+qlog="$work/calls.$((runs+1)).log"
+out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0 FAKE_ANSWER="Lint, Test")"
+if printf '%s' "$out" | /usr/bin/python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["hookSpecificOutput"]["decision"]
+u = d["updatedInput"]
+sys.exit(0 if d["behavior"] == "allow" and len(u["questions"]) == 2
+         and u["answers"] == {"Which build?": "Lint, Test", "Which steps?": "Lint, Test"} else 1)'; then ok
+else fail "questions on the banner: allow with all answers (got: $out)"; fi
+[ "$(grep -c '^ask ' "$qlog")" = 2 ] && grep -q '"multi": true' "$qlog" && grep -q 'Claude asks (2/2)' "$qlog" && ok || fail "questions on the banner: one ask each, multi marked"
+[ ! -e "$marks/${sid:0:8}" ] && [ ! -s "$marks/${sid:0:8}.wait" ] && ok || fail "questions answered: nothing left waiting"
+runs=$((runs+1))
+out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0)"
+[ -z "$out" ] && ok || fail "questions unanswered: no decision"
+out="$(run_hook --mark-tool "$two" FAKE_WHERE=watching FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
+[ -z "$out" ] && ok || fail "questions while watching the terminal: no decision"
+echo "approvals hold=0" >"$work/home/.config/notify/needs-you.on"
+out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
+[ -z "$out" ] && ok || fail "hold=0: questions are not answered from the banner"
+echo approvals >"$work/home/.config/notify/needs-you.on"
+keep=0; prewait=1
 
 if [ "$fails" = 0 ]; then echo "ok: $checks needs-you checks passed"; else echo "$fails of $checks needs-you checks failed"; exit 1; fi

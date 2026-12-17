@@ -178,9 +178,56 @@ start_watcher() {
   note "watching for a No"
 }
 
-# AskUserQuestion and ExitPlanMode ask the person something only the terminal can answer: no
-# Allow/Deny banner and no hold (it would only delay the question), but a readable notice with
-# Open session, in the session's notice group, so the usual clearing takes it down.
+# Banner answers for AskUserQuestion need notify 0.8 (multi-select).
+can_answer() { "$1" --version 2>/dev/null | grep -Eq '^notify ([1-9][0-9]*\.|0\.([89]|[1-9][0-9]+)\.)'; }
+
+# AskUserQuestion from the banner: the questions one after another, each with its choices and a
+# reply box. Claude Code (seen in 2.1.351) shows its own question in the terminal while this hook
+# runs and takes whichever answer comes first, so the banner may wait up to 5 minutes. It goes when
+# the person switches to that terminal, answers there (PostToolUse) or says no (the watcher).
+# Prints the answers only when every question got one.
+answer_on_banner() {
+  local nb="$1" tty="$2" k="$3" i=0 req out answers apid left up
+  local end=$(( $(date +%s) + 300 )) group="needs-you-${sid:0:8}" helper="$here/needs-you-question.py"
+  mkdir -p "$marks" || return 0
+  out="$(mktemp -t needs-you)" || return 0
+  answers="$(mktemp -t needs-you)" || { rm -f "$out"; return 0; }
+  : >"$marks/${sid:0:8}"; : >"$marks/${sid:0:8}.question"
+  up="$marks/${sid:0:8}.banner.$$"; : >"$up"
+  apid=""
+  trap 'kill "$apid" 2>/dev/null; rm -f "$out" "$answers" "$up"; exit 0' TERM HUP INT
+  start_watcher
+  while :; do
+    left=$(( end - $(date +%s) )); [ "$left" -gt 0 ] || break
+    req="$(printf '%s' "$input" | SID="$sid" GROUP="$group" /usr/bin/python3 -I "$helper" request "$i" "$left" 2>/dev/null)"
+    if [ -z "$req" ]; then
+      # No question left: hand over the answers (the helper refuses an incomplete set).
+      if [ "$i" -gt 0 ] && printf '%s' "$input" | /usr/bin/python3 -I "$helper" decision "$answers" 2>/dev/null; then
+        state done "$k" >/dev/null
+        rm -f "$marks/${sid:0:8}" "$marks/${sid:0:8}.question"
+        note "question: answered on the banner"
+      fi
+      break
+    fi
+    quiet && break
+    [ -e "$marks/${sid:0:8}.question" ] || break            # cleared meanwhile: answered in the terminal
+    NOTIFY_PARENT_PID=$$ "$nb" ask "$req" >"$out" 2>/dev/null </dev/null &
+    apid=$!
+    while kill -0 "$apid" 2>/dev/null; do
+      sleep 1
+      if [ "$(where "$nb" "$tty")" = watching ]; then kill "$apid" 2>/dev/null; break; fi
+    done
+    wait "$apid" 2>/dev/null
+    note "question $((i + 1)) ended: $(tr -d '\n' <"$out" 2>/dev/null | cut -c1-80)"
+    /usr/bin/python3 -I "$helper" collect "$answers" <"$out" 2>/dev/null || break
+    i=$((i + 1))
+  done
+  trap - TERM HUP INT
+  rm -f "$out" "$answers" "$up"
+}
+
+# A plan, and a question the banner can't answer: a readable notice with Open session, in the
+# session's notice group, so the usual clearing takes it down.
 question_notice() {
   local nb="$1" req
   [ "$(where "$nb" "$(session_tty)")" = watching ] && { note "question: no notice, watching"; return 0; }
@@ -241,6 +288,13 @@ case "${1:-}" in
     quiet && { note "PermissionRequest: no banner, Aero self-test running"; exit 0; }
     case "$k" in *"|AskUserQuestion"|*"|ExitPlanMode")
       nb="$(notify_bin)"; "$nb" --version 2>/dev/null | grep -q '(api 1)' || exit 0
+      # "hold=0" turns banner answers off, for questions too.
+      case "$k" in *"|AskUserQuestion")
+        if [ "$(hold_seconds)" -gt 0 ] && can_answer "$nb"; then
+          tty="$(session_tty)"
+          if [ "$(where "$nb" "$tty")" = elsewhere ]; then answer_on_banner "$nb" "$tty" "$k"; exit 0; fi
+        fi ;;
+      esac
       question_notice "$nb"; exit 0 ;;
     esac
     hold="$(hold_seconds)"; [ "$hold" -gt 0 ] || exit 0

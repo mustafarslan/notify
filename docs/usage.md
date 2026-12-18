@@ -49,7 +49,7 @@ notify ask '{"title":"Deploy?","message":"Build 412 is green.","options":["Deplo
   `answer` holds the labels joined with ", ". Text that isn't a list of numbers is asked for once more, then handed over
   as `typed` (with `"allow_text": true` it is handed over at once).
 - **Details…** swaps in the longer text, with the same answers and Back.
-- **Open session** brings the asking Claude session forward. The session comes from `session.id`, else
+- **Open session**, or a click on the body of the notification, brings the asking Claude session forward. The session comes from `session.id`, else
   `CLAUDE_CODE_SESSION_ID`.
 
   | Where the session runs | What comes forward |

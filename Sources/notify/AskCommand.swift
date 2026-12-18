@@ -79,7 +79,7 @@ enum Sessions {
         guard let tty = run("/bin/ps", ["-o", "tty=", "-p", String(pid)], timeout: 5)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !tty.isEmpty, tty != "??" else { return false }
         return osa("""
-        tell application "Terminal"
+        tell application id "com.apple.Terminal"
           repeat with w in windows
             -- A window without tabs (Settings, an inspector) can't be searched: skip it.
             try
@@ -101,7 +101,7 @@ enum Sessions {
     /// `command` is an AppleScript expression; anything variable in it goes through `quoted form of`.
     private static func terminal(_ command: String) -> Bool {
         osa("""
-        tell application "Terminal"
+        tell application id "com.apple.Terminal"
           activate
           do script (\(command))
         end tell
@@ -115,7 +115,9 @@ enum Sessions {
 
     private static func osa(_ script: String) -> String {
         var err: NSDictionary?
-        return NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue ?? ""
+        let out = NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue
+        if let err { FileHandle.standardError.write(Data("notify: AppleScript failed: \(err)\n".utf8)) }
+        return out ?? ""
     }
 
     /// The tool's output when it ends well within `timeout`. Into a file, not a pipe: a child it

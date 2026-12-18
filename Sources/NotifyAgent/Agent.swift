@@ -352,9 +352,9 @@ final class Agent: NSObject {
         if let open = p.panel { open.present(); return }
         let panel = ChoicePanel(title: p.request.title, subtitle: p.request.subtitle,
                                 prompt: p.request.prompt ?? p.request.message, choices: choices) { [weak self] picked, other in
-            // Closed without a choice: ask again, like a click on the body.
+            // Closed without a choice: ask again.
             let result = picked.isEmpty && other.isEmpty
-                ? NoticeResult(.contentsClicked)
+                ? NoticeResult(.actionClicked, value: Ask.backLabel)
                 : NoticeResult(.chosen, value: other, indices: picked)
             self?.finish(id, result)
         }
@@ -362,11 +362,15 @@ final class Agent: NSObject {
         panel.present()
     }
 
+    /// When a notification was last clicked, answered or dismissed: a reopen around then is that click.
+    private(set) var lastClick = Date.distantPast
+
     /// A multi-select is waiting: the reopen that "Choose…" causes can arrive before the click does,
     /// and must not bring the setup window up. (`notify setup` asks for it over the socket.)
     var isChoosing: Bool { pending.values.contains { $0.request.choices != nil } }
 
     fileprivate func received(id: String, action: String, text: String?) {
+        lastClick = Date()   // before the guard: a click on an old notification counts too
         guard let p = pending[id] else { return }   // already answered, timed out or removed
         let result: NoticeResult
         switch action {

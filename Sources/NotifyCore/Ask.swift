@@ -288,10 +288,6 @@ public enum Ask {
         var live = live
         var launchers = launchers
         let sessionName = req.session?.name ?? live.flatMap { $0.name.isEmpty ? nil : $0.name }
-        // A notice whose only button is Open session ("Claude needs you"): a click on its body
-        // means the same, as with a message banner. A real question keeps the question up instead.
-        let onlyOpens = (req.options ?? []).isEmpty && !(req.allowText ?? true) && (req.details ?? "").isEmpty
-            && (req.openSession ?? true)
         var showDetails = false
         var hinted = false
         for _ in 0..<8 {   // summary ⇄ details a few times at most
@@ -318,7 +314,8 @@ public enum Ask {
             if r.activationType == .contentsClicked && !notice.isQuestion {
                 return AskResult(.closed, session: sessionID)
             }
-            var wantsOpen = r.activationType == .contentsClicked && onlyOpens && live != nil
+            // A click on the body goes to the session that sent the notice, whenever it can be opened.
+            var wantsOpen = r.activationType == .contentsClicked && (req.openSession ?? true) && live != nil
             switch step(r, req, session: sessionID) {
             case .done(let res): return res
             case .unreadable(let res):

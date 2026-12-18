@@ -186,10 +186,14 @@ if let (res, posted, opens) = perform(hookAsk, live: false, [NoticeResult(.conte
            "hook notice, session gone: a body click dismisses it (no re-post, nothing opened)")
 }
 if let (res, posted, opens) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: true,
-                                      [NoticeResult(.contentsClicked), NoticeResult(.closed)]) {
-    expect(posted.count == 2 && res.status == .closed && opens == 0, "a question: a body click keeps it up, opens nothing")
+                                      [NoticeResult(.contentsClicked)]) {
+    expect(posted.count == 1 && res.status == .openedSession && opens == 1, "a question: a body click opens its session")
 }
-if let (res, posted, _) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: true,
+if let (res, posted, opens) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: false,
+                                      [NoticeResult(.contentsClicked), NoticeResult(.closed)]) {
+    expect(posted.count == 2 && res.status == .closed && opens == 0, "a question with no session: a body click keeps it up")
+}
+if let (res, posted, _) = perform(#"{"message":"Merge?","options":["Merge"]}"#, live: false,
                                   Array(repeating: NoticeResult(.contentsClicked), count: 20)) {
     expect(posted.count == 8 && res.status == .closed, "endless body clicks stop after 8 notices")
 }

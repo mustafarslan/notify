@@ -335,6 +335,10 @@ if ! grep -q AERO_HOOK_TOKEN "$hook"; then ok; else fail "needs-you.sh mentions 
 # A "No" in the terminal fires no hook: the watcher follows the transcript for Claude's refusal.
 tr="$work/t.jsonl"
 watchers() { pgrep -f "needs-you-watch.py .* $tr " | wc -l | tr -d ' '; }
+# An extra watcher gives up on the lock after about 2 s plus Python's start-up, which takes longer on a
+# slow CI machine: give the count a few more seconds to settle at one. A second watcher that stays
+# still fails.
+one_watcher() { for _ in $(seq 100); do [ "$(watchers)" = 1 ] && return 0; sleep 0.1; done; return 1; }
 stop_watchers() { pkill -f "needs-you-watch.py .* $tr " 2>/dev/null; sleep 0.3; }
 tprompt() { printf '{"notification_type":"permission_prompt","message":"m","cwd":"/x/p","transcript_path":"%s"}' "$tr"; }
 use()     { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"%s","input":{}}]}}\n' "$1" "$2" >>"$tr"; }
@@ -346,7 +350,7 @@ printf '{"type":"user","message":{"content":"hi"}}\n' >"$tr"
 run_hook "" "$(tprompt)"; posted; sleep 0.5; wlog="$log"
 [ "$(watchers)" = 1 ] && ok || fail "a posted approval notice starts one watcher"
 keep=1; run_hook "" "$(tprompt)"; keep=0; sleep 2.5
-[ "$(watchers)" = 1 ] && ok || fail "a second notice of the session starts no second watcher"
+one_watcher && ok || fail "a second notice of the session starts no second watcher"
 use t1 Bash; refuse t1; interrupt
 if gone_in 4 && sleep 0.3 && grep -q -- '--remove needs-you-abcdef12' "$wlog"; then ok; else fail "No in the terminal: notice taken down"; fi
 sleep 1.5; [ "$(watchers)" = 0 ] && ok || fail "watcher exits after taking the notice down"
@@ -375,7 +379,7 @@ echo approvals >"$work/home/.config/notify/needs-you.on"; stop_watchers
 # The notice comes back right after the old watcher saw it go: the new watcher still starts.
 : >"$tr"; run_hook "" "$(tprompt)"; posted; sleep 0.5
 keep=1; run_hook --clear '{}'; echo "main|Bash" >"$marks/${sid:0:8}.wait"; run_hook "" "$(tprompt)"; keep=0; posted; sleep 2.5
-n="$(watchers)"; [ "$n" = 1 ] && ok || fail "($n) hand-over: one watcher after a quick re-post"
+one_watcher && ok || fail "($(watchers)) hand-over: one watcher after a quick re-post"
 stop_watchers
 # A replaced transcript is followed from its new end.
 : >"$tr"; run_hook "" "$(tprompt)"; posted; sleep 0.5

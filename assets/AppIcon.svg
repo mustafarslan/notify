@@ -1,20 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Notify's app icon: a speech bubble with a question mark, whose period is the coral dot of a
-       question waiting for its answer. macOS grid: an 824 px tile at 100 px from each edge, corner
-       radius 185. Rendered to AppIcon.icns by scripts/make-icon.sh; docs/assets/notify-logo.svg is
-       the same mark on the README's 128 px tile. -->
+  <!-- Notify's app icon: docs/assets/notify-logo.svg (a line-art bell; concept by agy) on the macOS
+       grid, an 824 px tile at 100 px from each edge. Keep the two in step. Rendered to AppIcon.icns
+       by scripts/make-icon.sh. -->
+  <svg x="100" y="100" width="824" height="824" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#232730"/>
-      <stop offset="1" stop-color="#12151b"/>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f58d6e"/>
+      <stop offset="1" stop-color="#d6573b"/>
     </linearGradient>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
-  <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4"/>
-  <!-- bubble -->
-  <path d="M348 204H676A136 136 0 0 1 812 340V568A136 136 0 0 1 676 704H428C372 746 312 786 258 800C242 804 232 792 238 776C254 736 264 700 252 664A136 136 0 0 1 212 568V340A136 136 0 0 1 348 204Z" fill="#f4f6f9"/>
-  <!-- question mark -->
-  <path d="M424 368C424 310 462 282 514 282C570 282 606 316 606 366C606 414 564 434 536 452C518 464 512 476 512 500" fill="none" stroke="#161920" stroke-width="78" stroke-linecap="round"/>
-  <!-- the waiting dot -->
-  <circle cx="512" cy="612" r="54" fill="#e85a47"/>
+  <rect width="128" height="128" rx="28" fill="#1a1210"/>
+  <g fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 81 C39 76 42 70 42 61 V51 a22 22 0 0 1 44 0 v10 c0 9 3 15 8 20 Z"/>
+  </g>
+  <g fill="none" stroke="url(#g)" stroke-width="4" stroke-linecap="round" opacity=".55">
+    <path d="M34 37 A33 33 0 0 1 45 24"/>
+    <path d="M83 24 A33 33 0 0 1 94 37"/>
+  </g>
+  <circle cx="64" cy="94" r="7" fill="url(#g)"/>
+</svg>
 </svg>

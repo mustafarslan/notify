@@ -15,8 +15,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening Notify.app again (Finder, `notify setup` while it runs) shows the setup window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showSetup()
-        return true
+        // A click on a notification reopens the app too, and that isn't a request for the setup window.
+        // The click can arrive just after the reopen, so wait a moment for it before deciding.
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if Agent.shared.isChoosing || Date().timeIntervalSince(Agent.shared.lastClick) < 2 { return }
+            showSetup()
+        }
+        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) { showSetup() }
@@ -30,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             w.isReleasedWhenClosed = false
             w.center()
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-                MainActor.assumeIsolated { NSApp.setActivationPolicy(.accessory) }
+                MainActor.assumeIsolated { _ = NSApp.setActivationPolicy(.accessory) }
             }
             window = w
         }

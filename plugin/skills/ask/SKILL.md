@@ -33,6 +33,7 @@ notify ask '{"title": "Deploy to staging?", "message": "Build 412 is green. 3 mi
 | `title` | Short, the question itself. Defaults to the sender name, else "Question" |
 | `message` | 1–3 short lines: the facts needed to decide |
 | `options` | Up to 10 answers, in order. Commas are fine. Don't use "Details…", "Open session" or "Back" |
+| `multi` | `true` lets them pick several `options`: checkboxes behind "Choose…", or numbers like `1,3` in the reply box |
 | `allow_text` | `true` adds a reply box. Default: `true` when there are no options |
 | `details` | Longer text, shown when they pick "Details…" (it's listed first, so a stray click never answers) |
 | `timeout` | Seconds before it gives up (`0` = never). Use a real value: 300–3600 |
@@ -41,6 +42,7 @@ notify ask '{"title": "Deploy to staging?", "message": "Build 412 is green. 3 mi
 | `sound` | `true`, `false`, or a sound name such as `"Glass"` |
 | `level` | `"active"` (default) or `"timeSensitive"` (breaks through Focus in Developer ID builds) |
 | `profile` | A caller profile in `~/.config/notify/profiles/<id>.json`: sender, sound, level, timeout |
+| `session` | `{"id": "…"}` offers Open (or, for an ended session, Resume); `{"new_in": "/dir"}` offers New session in a directory Claude has worked in |
 | `open_session` | Defaults to `true`: offers "Open session", which brings this session's Terminal forward (in an Aero session: Aero) |
 
 If a request can't be written as one quoted argument, write it to a file and run
@@ -54,6 +56,7 @@ When the background task finishes, read its output: one JSON line. **Exit 0 for 
 |---|---|---|
 | `answered` | They picked an option: `answer`, plus `index` into your `options` | Act on it |
 | `typed` | They typed `answer` | Act on it |
+| `answered` with `multi` | `answers` (labels, any "Other" text last) and `indices` | Act on all of them |
 | `closed` | They closed it without answering | Don't act. Ask in the chat, or wait |
 | `timeout` | No answer in time | Don't act. Say so in one line |
 | `opened_session` | They clicked "Open session" and are coming to this terminal | Ask your question in the chat |

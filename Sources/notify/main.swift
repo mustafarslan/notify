@@ -198,6 +198,7 @@ case .post(let req, let json):
         case .closed: print("@CLOSED")
         case .timeout: print("@TIMEOUT")
         case .removed: print("@REMOVED")
+        case .chosen: print((res.indices ?? []).map(String.init).joined(separator: ","))
         case .error: fail(res.error ?? "error", code: 4)
         }
     }

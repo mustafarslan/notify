@@ -8,6 +8,9 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$root/dist}"
 version="$(sed -n 's/^public let notifyVersion = "\(.*\)"/\1/p' "$root/Sources/NotifyCore/Model.swift")"
+# The build number differs on every build: macOS caches an app's icon under it, so a rebuild with
+# the same number keeps showing the old icon in notifications.
+build="$(date -u +%Y%m%d%H%M)"
 bundle_id="$(sed -n 's/^public let notifyBundleID = "\(.*\)"/\1/p' "$root/Sources/NotifyCore/Model.swift")"
 
 # NOTIFY_UNIVERSAL=1: one app for Apple silicon and Intel (needs Xcode; the release workflow sets it).
@@ -41,7 +44,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$build</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>

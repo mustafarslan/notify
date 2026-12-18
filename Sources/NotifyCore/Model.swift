@@ -3,7 +3,7 @@ import Foundation
 /// The API version printed by `notify --version`. Scripts check for "(api 1)" before they rely on
 /// the flags and the JSON answer below.
 public let notifyAPIVersion = 1
-public let notifyVersion = "0.7.0"
+public let notifyVersion = "0.8.0"
 /// The app's bundle id. macOS keys permission, style and the login item to it: never change it.
 public let notifyBundleID = "me.mustafarslan.notify"
 /// Ids earlier builds used: their agent is still replaced on update.
@@ -42,6 +42,12 @@ public struct NoticeRequest: Codable, Equatable, Sendable {
     /// timeSensitive (breaks through Focus; needs a Developer ID build with that permission,
     /// otherwise it is shown as active).
     public var level: String?
+    /// A multi-select: the button labelled Ask.chooseLabel opens a panel with these as checkboxes.
+    public var choices: [String]?
+    /// The question itself, without the numbered list, for the panel.
+    public var prompt: String?
+    /// Buttons that only work on an unlocked Mac.
+    public var protected: [String]?
 
     public static let levels = ["passive", "active", "timeSensitive"]
 
@@ -76,14 +82,18 @@ public struct NoticeRequest: Codable, Equatable, Sendable {
 public struct NoticeResult: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case actionClicked, replied, closed, timeout, contentsClicked, removed, error
+        /// picked in the multi-select panel: `indices`, and `activationValue` for "Other"
+        case chosen
     }
 
     public var activationType: Kind
     public var activationValue: String?
     public var activationValueIndex: Int?
     public var error: String?
+    public var indices: [Int]?
 
-    public init(_ kind: Kind, value: String? = nil, index: Int? = nil, error: String? = nil) {
+    public init(_ kind: Kind, value: String? = nil, index: Int? = nil, error: String? = nil, indices: [Int]? = nil) {
+        self.indices = indices
         activationType = kind
         activationValue = value
         activationValueIndex = index

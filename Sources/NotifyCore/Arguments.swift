@@ -157,8 +157,8 @@ For agents — ask the person and get a JSON answer (exit 0 for every human outc
   notify ask --file request.json        echo '{…}' | notify ask
   Prints {"status": answered|typed|closed|timeout|opened_session|removed, "answer": …, "index": …}.
   notify mcp     a stdio MCP server with the tools ask and notify (for Claude Desktop, Cursor, …)
-  Fields: title, message, options (≤10), allow_text, reply_placeholder, details, timeout, group,
-  sound, sender {name, image}, session {id, name} (default: this Claude Code session), open_session.
+  Fields: title, message, options (≤10), multi (pick several), allow_text, reply_placeholder, details, timeout, group,
+  sound, sender {name, image}, session {id, name, new_in} (default: this Claude Code session), open_session.
 
 --sender-name / --sender-image say who the notice is from (your plugin, skill or agent). A
 Developer ID build shows them on the left of the notification; otherwise the name leads the

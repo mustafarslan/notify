@@ -25,6 +25,8 @@ final class Agent: NSObject {
         let request: NoticeRequest
         let client: LineChannel
         var timeoutTask: Task<Void, Never>?
+        /// The multi-select panel, while "Choose…" has it open.
+        var panel: ChoicePanel?
     }
 
     /// Notifications on screen (or in Notification Center), by request id.
@@ -249,11 +251,17 @@ final class Agent: NSObject {
     private func category(for notice: NoticeRequest) -> String {
         var key = notice.actions.joined(separator: "\u{1F}")
         if let r = notice.replyPlaceholder { key += "\u{1E}reply:" + r }
+        if notice.choices != nil { key += "\u{1E}choose" }
+        if let p = notice.protected { key += "\u{1E}protected:" + p.joined(separator: "\u{1F}") }
         // A stable digest: Swift's hashValue changes every launch, which would pile up categories.
         let id = "notify." + SHA256.hash(data: Data(key.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         if categories[id] == nil {
             var actions: [UNNotificationAction] = notice.actions.enumerated().map {
-                UNNotificationAction(identifier: "a\($0.offset)", title: $0.element, options: [])
+                // Choose… opens a window, so it brings the app forward.
+                var options: UNNotificationActionOptions = []
+                if notice.choices != nil && $0.element == Ask.chooseLabel { options.insert(.foreground) }
+                if notice.protected?.contains($0.element) == true { options.insert(.authenticationRequired) }
+                return UNNotificationAction(identifier: "a\($0.offset)", title: $0.element, options: options)
             }
             if let ph = notice.replyPlaceholder {
                 actions.append(UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
@@ -272,6 +280,7 @@ final class Agent: NSObject {
     private func finish(_ id: String, _ result: NoticeResult) {
         guard let p = pending.removeValue(forKey: id) else { return }
         p.timeoutTask?.cancel()
+        p.panel?.dismiss()
         p.client.send(WireReply.result(result))
         if p.request.exclusive { showNextWaiting() }
     }
@@ -304,6 +313,7 @@ final class Agent: NSObject {
         for id in ids {
             let p = pending.removeValue(forKey: id)
             p?.timeoutTask?.cancel()
+            p?.panel?.dismiss()
             if p?.request.exclusive == true { showNextWaiting() }
         }
         waiting.removeAll { $0.client === client }
@@ -335,7 +345,32 @@ final class Agent: NSObject {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    /// Checkboxes for a multi-select. The notification is gone once its button was clicked; the
+    /// question stays pending, with its timeout, until the panel submits or closes.
+    private func choose(_ id: String) {
+        guard let p = pending[id], let choices = p.request.choices else { return }
+        if let open = p.panel { open.present(); return }
+        let panel = ChoicePanel(title: p.request.title, subtitle: p.request.subtitle,
+                                prompt: p.request.prompt ?? p.request.message, choices: choices) { [weak self] picked, other in
+            // Closed without a choice: ask again.
+            let result = picked.isEmpty && other.isEmpty
+                ? NoticeResult(.actionClicked, value: Ask.backLabel)
+                : NoticeResult(.chosen, value: other, indices: picked)
+            self?.finish(id, result)
+        }
+        pending[id]?.panel = panel
+        panel.present()
+    }
+
+    /// When a notification was last clicked, answered or dismissed: a reopen around then is that click.
+    private(set) var lastClick = Date.distantPast
+
+    /// A multi-select is waiting: the reopen that "Choose…" causes can arrive before the click does,
+    /// and must not bring the setup window up. (`notify setup` asks for it over the socket.)
+    var isChoosing: Bool { pending.values.contains { $0.request.choices != nil } }
+
     fileprivate func received(id: String, action: String, text: String?) {
+        lastClick = Date()   // before the guard: a click on an old notification counts too
         guard let p = pending[id] else { return }   // already answered, timed out or removed
         let result: NoticeResult
         switch action {
@@ -344,6 +379,7 @@ final class Agent: NSObject {
         case "reply": result = NoticeResult(.replied, value: text ?? "")
         default:
             if let i = Int(action.dropFirst()), action.hasPrefix("a"), i < p.request.actions.count {
+                if p.request.choices != nil, p.request.actions[i] == Ask.chooseLabel { choose(id); return }
                 result = NoticeResult(.actionClicked, value: p.request.actions[i], index: i)
             } else {
                 result = NoticeResult(.actionClicked, value: action)

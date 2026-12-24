@@ -182,11 +182,12 @@ final class Agent: NSObject {
         if let name = notice.senderName, !name.isEmpty, !Agent.senderStyle, !content.title.hasPrefix(name) {
             content.title = notice.title == "notify" ? name : "\(name) · \(notice.title)"
         }
+        // Before the copy: a sender-style notice is a copy of `content`, and `--remove` finds notices by these keys.
+        content.userInfo = ["notify.group": notice.group ?? "", "notify.question": notice.isQuestion]
         var final: UNNotificationContent = content
         if Agent.senderStyle, let name = notice.senderName, !name.isEmpty {
             final = await fromSender(content, name: name, imagePath: notice.senderImagePath, group: notice.group)
         }
-        content.userInfo = ["notify.group": notice.group ?? "", "notify.question": notice.isQuestion]
 
         pending[id] = Pending(request: notice, client: client, timeoutTask: nil)
         do {

@@ -9,7 +9,7 @@ notify --title "Merge #123?" --message "Approved, CI green." \
 notify --title pr-pulse --message "PR #123 announced"   # plain notice; stays in Notification Center
 notify --remove q                                       # takes away the notice in group q
 notify doctor [--json]                                  # permission, style, login item, sender style
-notify --version                                        # notify 0.8.0 (api 1)
+notify --version                                        # notify 0.8.1 (api 1)
 ```
 
 - **`activationType`** is one of:
@@ -24,7 +24,9 @@ notify --version                                        # notify 0.8.0 (api 1)
   `--sound default`.
 - **What happens to notices:**
   - A **question** (one with buttons or a reply) goes away once it's answered, times out, or its
-    command is killed.
+    command is killed. If its reply box is open at that moment, macOS keeps the banner on screen. An
+    answer sent from it doesn't reach the caller; for 10 minutes Notify tells you so and shows what you
+    typed. For that time a silent "This question has ended" entry stays in Notification Center.
   - A **plain notice** stays in Notification Center.
   - A new notice in the same `--group` replaces the old one.
 - **Exit codes:** 0 for an answer, 2 for bad arguments, 3 when Notify.app is unavailable, 4 for

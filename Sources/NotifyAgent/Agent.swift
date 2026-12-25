@@ -24,6 +24,8 @@ final class Agent: NSObject {
     private struct Pending {
         let request: NoticeRequest
         let client: LineChannel
+        /// The title on the banner (with the sender's name, when it leads the title).
+        let title: String
         var timeoutTask: Task<Void, Never>?
         /// The multi-select panel, while "Choose…" has it open.
         var panel: ChoicePanel?
@@ -33,6 +35,10 @@ final class Agent: NSObject {
     private var pending: [String: Pending] = [:]
     /// Exclusive notifications waiting for the one on screen to end, oldest first.
     private var waiting: [(id: String, request: NoticeRequest, client: LineChannel)] = []
+
+    /// Questions answered in time, newest last: if macOS reports a click twice, the second one must
+    /// not say that the answer wasn't sent.
+    private var answered: [String] = []
 
     private var server: AgentServer?
 
@@ -189,7 +195,7 @@ final class Agent: NSObject {
             final = await fromSender(content, name: name, imagePath: notice.senderImagePath, group: notice.group)
         }
 
-        pending[id] = Pending(request: notice, client: client, timeoutTask: nil)
+        pending[id] = Pending(request: notice, client: client, title: content.title, timeoutTask: nil)
         do {
             try await center.add(UNNotificationRequest(identifier: id, content: final, trigger: nil))
         } catch {
@@ -202,7 +208,7 @@ final class Agent: NSObject {
                 guard !Task.isCancelled else { return }
                 // A question nobody answered in time goes away, so a stale one can't be answered
                 // later. A plain notice stays in Notification Center, like any app's.
-                if notice.isQuestion { self?.center.removeDeliveredNotifications(withIdentifiers: [id]) }
+                if notice.isQuestion { self?.takeAway([id]) }
                 self?.finish(id, NoticeResult(.timeout))
             }
         }
@@ -283,7 +289,40 @@ final class Agent: NSObject {
         p.timeoutTask?.cancel()
         p.panel?.dismiss()
         p.client.send(WireReply.result(result))
+        switch result.activationType {
+        case .timeout, .removed, .error: break
+        default: answered = answered.suffix(99) + [id]
+        }
         if p.request.exclusive { showNextWaiting() }
+    }
+
+    /// How long macOS keeps a record of an ended question, so a late reply still reaches Notify.
+    private static let lateReplyWindow: Duration = .seconds(600)
+
+    /// Takes the notifications of these pending requests off the screen; call it before `finish`.
+    /// macOS leaves a banner up while its reply box is open, and drops what is sent from it when
+    /// Notify has no notification with that id any more. So a question with a reply box is
+    /// replaced by a silent entry with the same id, which goes away after `lateReplyWindow`.
+    private func takeAway(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+        for id in ids {
+            guard let p = pending[id], p.request.isQuestion, p.request.replyPlaceholder != nil else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = p.title
+            content.body = "This question has ended."
+            content.interruptionLevel = .passive
+            content.userInfo = ["notify.group": "", "notify.question": true]
+            Task {
+                do {
+                    try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+                } catch {
+                    logger.error("ended question: \(error.localizedDescription, privacy: .public)")
+                }
+                try? await Task.sleep(for: Agent.lateReplyWindow)
+                center.removeDeliveredNotifications(withIdentifiers: [id])
+            }
+        }
     }
 
     private func showNextWaiting() {
@@ -298,7 +337,8 @@ final class Agent: NSObject {
             .filter { ($0.request.content.userInfo["notify.group"] as? String) == group }
             .map { $0.request.identifier }
         let all = Array(Set(ids + delivered))
-        center.removeDeliveredNotifications(withIdentifiers: all)
+        center.removeDeliveredNotifications(withIdentifiers: all.filter { pending[$0] == nil })
+        takeAway(ids)
         for id in ids { finish(id, NoticeResult(.removed)) }
         let queued = waiting.filter { $0.request.group == group }
         waiting.removeAll { $0.request.group == group }
@@ -310,7 +350,7 @@ final class Agent: NSObject {
         let ids = pending.filter { $0.value.client === client }.map(\.key)
         // Questions leave with the command that asked them; plain notices stay in the list.
         let questions = ids.filter { pending[$0]?.request.isQuestion == true }
-        if !questions.isEmpty { center.removeDeliveredNotifications(withIdentifiers: questions) }
+        takeAway(questions)
         for id in ids {
             let p = pending.removeValue(forKey: id)
             p?.timeoutTask?.cancel()
@@ -370,9 +410,12 @@ final class Agent: NSObject {
     /// and must not bring the setup window up. (`notify setup` asks for it over the socket.)
     var isChoosing: Bool { pending.values.contains { $0.request.choices != nil } }
 
-    fileprivate func received(id: String, action: String, text: String?) {
+    fileprivate func received(id: String, action: String, text: String?, wasQuestion: Bool, title: String) async {
         lastClick = Date()   // before the guard: a click on an old notification counts too
-        guard let p = pending[id] else { return }   // already answered, timed out or removed
+        guard let p = pending[id] else {   // already answered, timed out or removed
+            await answeredLate(id: id, action: action, text: text, wasQuestion: wasQuestion, title: title)
+            return
+        }
         let result: NoticeResult
         switch action {
         case UNNotificationDefaultActionIdentifier: result = NoticeResult(.contentsClicked)
@@ -389,6 +432,31 @@ final class Agent: NSObject {
         logger.info("answer \(id, privacy: .public): \(result.activationType.rawValue, privacy: .public)")
         finish(id, result)
     }
+
+    /// Tells the person that their answer reached nobody, and gives a typed reply back. Posting this
+    /// also clears the ended question's banner, which macOS keeps up while its reply box is open.
+    /// The answer never goes to the caller, and the typed text isn't logged.
+    private func answeredLate(id: String, action: String, text: String?, wasQuestion: Bool, title: String) async {
+        guard !answered.contains(id) else { return }
+        let what: LateAnswer.Action = switch action {
+        case UNNotificationDefaultActionIdentifier: .bannerClick
+        case UNNotificationDismissActionIdentifier: .dismiss
+        case "reply": .reply(text ?? "")
+        default: .button
+        }
+        guard let notice = LateAnswer.notice(wasQuestion: wasQuestion, action: what, title: title) else { return }
+        logger.info("late answer \(id, privacy: .public): the question had ended")
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.userInfo = ["notify.group": "", "notify.question": false]
+        do {
+            try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        } catch {
+            logger.error("late-answer notice: \(error.localizedDescription, privacy: .public)")
+        }
+    }
 }
 
 extension Agent: UNUserNotificationCenterDelegate {
@@ -402,7 +470,11 @@ extension Agent: UNUserNotificationCenterDelegate {
         let id = response.notification.request.identifier
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
-        await MainActor.run { Agent.shared.received(id: id, action: action, text: text) }
+        // From the notification itself, so it also works for a question an earlier run of the agent posted.
+        let content = response.notification.request.content
+        let wasQuestion = (content.userInfo["notify.question"] as? Bool) == true
+        let title = content.title
+        await Agent.shared.received(id: id, action: action, text: text, wasQuestion: wasQuestion, title: title)
     }
 }
 

@@ -57,7 +57,7 @@ notify ask '{"title":"Deploy?","message":"Build 412 is green.","options":["Deplo
   | Terminal.app | its window and tab |
   | VS Code | the window that has its folder open (or a new one for that folder), not one terminal inside it |
   | Claude desktop and other apps (iTerm2, Ghostty, Warp: untested) | the app, not one tab or conversation |
-  | [Aero](https://github.com/mustafarslan/aero) | the Aero that runs it |
+  | [Aero](https://github.com/mustafarslan/aero) | the Aero that runs it, with the asking worktree selected (a worktree's main shell; elsewhere only Aero) |
   | in the background | a new Terminal window with `claude attach` |
 
   `opened_session` means something actually came forward. If nothing could, the question comes back without the button.

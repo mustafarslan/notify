@@ -335,6 +335,23 @@ do {
            "Aero: release and dev bundle ids")
     expect(!Aero.isAeroBundle("com.mustafarslan.aerosmith") && !Aero.isAeroBundle("com.apple.Terminal")
            && !Aero.isAeroBundle(nil), "Aero: a reused pid with another app is not Aero")
+    // The row link (AERO_ROW_URL): exactly Aero's form, for this terminal's own row.
+    let row = "11111111-1111-1111-1111-111111111111"
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": row, "AERO_ROW_URL": "aero://row/" + row])?.absoluteString == "aero://row/" + row,
+           "Aero: the row link, prod")
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": row, "AERO_ROW_URL": "aero-dev://row/" + row])?.absoluteString == "aero-dev://row/" + row,
+           "Aero: the row link, Debug")
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": row]) == nil, "Aero: no row link (an older Aero, a lane, a run)")
+    expect(Aero.rowLink(["AERO_ROW_URL": "aero://row/" + row]) == nil, "Aero: a row link with no worktree id")
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": row, "AERO_ROW_URL": "aero://row/22222222-2222-2222-2222-222222222222"]) == nil,
+           "Aero: a row link for another row")
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": row.uppercased(), "AERO_ROW_URL": "aero://row/" + row.uppercased()]) == nil,
+           "Aero: an uppercase id (Aero refuses it)")
+    for bad in ["https://row/" + row, "aero://row/" + row + "/", "aero://row/" + row + "?x=1", " aero://row/" + row,
+                "aero://row/" + row + "\n", "aero://ROW/" + row, "javascript://row/" + row] {
+        expect(Aero.rowLink(["AERO_WORKTREE_ID": row, "AERO_ROW_URL": bad]) == nil, "Aero: refuses the row link \(bad.debugDescription)")
+    }
+    expect(Aero.rowLink(["AERO_WORKTREE_ID": "wt1", "AERO_ROW_URL": "aero://row/wt1"]) == nil, "Aero: a worktree id that isn't a UUID")
 } catch { expect(false, "aero setup: \(error)") }
 
 // Presence: whether an approval banner may hold Claude's prompt back.

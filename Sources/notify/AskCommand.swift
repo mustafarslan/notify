@@ -159,8 +159,8 @@ func readAskRequest(file: String?, inline: String?) -> AskRequest {
 /// Shows the question and returns the answer (Ask.perform). `post` hands a notice to the agent; the
 /// MCP server passes a version that can be cancelled.
 /// How "Open session" brings the asking session forward:
-/// - inside Aero (Aero.inAeroTerminal): Aero itself comes forward, where the person sees that session's
-///   row. Its sessions live in Aero's own terminals, so no Terminal tab or `claude attach` window.
+/// - inside Aero (Aero.inAeroTerminal): that Aero comes forward and, when the row gave its own link (Aero.rowLink), selects the
+///   asking row. Its sessions live in Aero's own terminals, so no Terminal tab or `claude attach` window.
 /// - otherwise: the session found in `claude agents`, in its Terminal tab, its app or a new attached
 ///   window (Sessions.open).
 /// "Resume session" is offered for a session the request names that has ended, never for the one
@@ -175,8 +175,10 @@ func performAsk(_ req: AskRequest, post: (NoticeRequest) -> NoticeResult) -> Ask
         // The Aero that owns this terminal, still running and still an Aero (pid reuse); else no button.
         // Aero has no name for the row outside itself: its worktree folder (<repo>-<name>) reads well.
         let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+        // With the row's own link (AERO_ROW_URL) the click selects the asking row in that Aero; without one Aero only comes forward.
+        let link = Aero.rowLink()
         live = sessionID == nil ? nil : AeroApp.owner().map { app in
-            Ask.LiveSession(name: folder, open: { onMain { AppActivation.activate(app) } })
+            Ask.LiveSession(name: folder, open: { onMain { link.map { AppActivation.open($0, in: app) } ?? AppActivation.activate(app) } })
         }
     } else if let id = sessionID, let running = Sessions.list() {
         if let s = running.first(where: { $0.id == id }) {
@@ -230,6 +232,21 @@ enum AppActivation {
             done.signal()
         }
         return done.wait(timeout: .now() + 10) == .success && ok
+    }
+
+    /// Opens `link` in that same running app (its bundle, so another Aero, a test copy for one, never gets it) and brings it forward.
+    /// Aero selects the row the link names, and only that. True only when that same app took it; else it is brought forward as `activate`.
+    static func open(_ link: URL, in target: NSRunningApplication) -> Bool {
+        guard let url = target.bundleURL, !target.isTerminated else { return false }
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var ok = false
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open([link], withApplicationAt: url, configuration: config) { app, error in
+            ok = error == nil && app?.processIdentifier == target.processIdentifier
+            done.signal()
+        }
+        return (done.wait(timeout: .now() + 10) == .success && ok) || activate(target)
     }
 }
 

@@ -16,22 +16,23 @@
     waits up to 5 minutes and goes when you switch to that terminal. `hold=0` turns this off too.
   - **Plans** (ExitPlanMode), and questions the banner doesn't answer: a notice with the question or the plan's first
     line and Open session. It goes once you answer.
-  - **When the banner isn't used:** with the screen locked, that terminal in front, or a terminal app
-    or IDE in front that the session may be running in. Claude's prompt shows at once.
-- **Is that terminal in front?** Notify reads the app the session runs in from its environment: Aero in
-  an Aero shell; else Terminal, iTerm2, Ghostty or WezTerm by `TERM_PROGRAM`. Under tmux or screen
-  (`TMUX`, `STY`), or with `vscode`, any other or no `TERM_PROGRAM`, the app is unknown.
-  - **App known, another app in front:**
-    - An app that isn't a terminal, or Terminal, iTerm2, Ghostty, WezTerm, VS Code or Aero (a session
-      running in one of these would say so): you're elsewhere, so the banner is used.
-    - Any other terminal app or IDE (kitty, Alacritty, JetBrains, Zed, Cursor and the like): a session
-      in it can carry the variables of the terminal it was started from, so Notify is **unsure**.
-  - **Aero session, Aero in front:** Notify can't see which row you're on: **unsure**.
-  - **Unsure:** no banner, but the reminder and the plan or question notice are still posted. They go
-    once you answer.
-  - **App unknown:** a terminal app or IDE in front that Notify can't read counts as watching, with no
-    banner and no notice. With Terminal in front, its selected tab is checked, as for a Terminal session.
-    Under tmux or screen that check can't tell (a pane has its own tty): **unsure**.
+  - **When the banner isn't used:** with the screen locked, that terminal in front, or any other
+    terminal app or IDE in front. Claude's prompt shows at once. With another terminal app in front you
+    can get the reminder (below), but not the Allow/Deny banner. Terminal is the exception, since its
+    selected tab can be checked: with another tab in front, the banner is used.
+- **The reminder with another terminal app in front.** Notify reads which app the session names in its
+  environment: Aero in an Aero shell; else Terminal, iTerm2, Ghostty or WezTerm by `TERM_PROGRAM`.
+  That is no proof of where the session runs (other apps inherit these variables), so it only adds
+  notices and never brings up the banner. With a terminal app or IDE in front, Notify is **unsure**
+  that you're looking at the session when:
+  - that app isn't the one named;
+  - an Aero session has Aero in front (Notify can't see which row you're on);
+  - the session is under tmux, screen or Zellij (`TMUX`, `STY`, `ZELLIJ`), which names no app.
+
+  Unsure posts the reminder and the plan or question notice; they go once you answer. With no app named
+  (`vscode`, any other or no `TERM_PROGRAM`), a terminal app or IDE in front that Notify can't read
+  counts as watching: no banner and no notice. With Terminal in front, its selected tab decides when it
+  can be read (under tmux or screen, a tab other than the pane's own tty is unsure).
 - **Debug log:** add the word `debug` to `~/.config/notify/needs-you.on` and each decision
   (posted, skipped and why, banner answers) is written to `~/.config/notify/needs-you.log`.
 - `notify presence [--tty PATH]` prints what decides this: locked, idle time, the front app,

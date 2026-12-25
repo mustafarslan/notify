@@ -530,13 +530,28 @@ echo "approvals hold=0" >"$work/home/.config/notify/needs-you.on"
 out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
 [ -z "$out" ] && ok || fail "hold=0: questions are not answered from the banner"
 echo approvals >"$work/home/.config/notify/needs-you.on"
-echo elsewhere >"$work/where"; new_log; rm -rf "$marks"
-printf '%s' "$two" | env -i NOTIFY_SELFTEST_LOCK="$work/no-selftest.lock" HOME="$work/home" PATH="$work/bin:/usr/bin:/bin" \
-  NOTIFY_FAKE_LOG="$log" CLAUDE_CODE_SESSION_ID="$sid" FAKE_WHERE="$work/where" FAKE_VERSION=0.8.0 FAKE_DELAY=20 FAKE_ANSWER=Push \
-  "$hook" --mark-tool >"$work/out" & hp=$!; t0=$(date +%s)
-sleep 1.5; echo unsure >"$work/where"; wait "$hp"; t1=$(date +%s)
+# Switching over mid-question withdraws the banner. When that may not be this session ("unsure"), the
+# plain notice takes its place; either way no marker is left to hold back a later notice.
+switch_mid_question() {   # switch_mid_question <what presence says after 1.5 s>
+  echo elsewhere >"$work/where"; new_log; rm -rf "$marks"
+  printf '%s' "$two" | env -i NOTIFY_SELFTEST_LOCK="$work/no-selftest.lock" HOME="$work/home" PATH="$work/bin:/usr/bin:/bin" \
+    NOTIFY_FAKE_LOG="$log" CLAUDE_CODE_SESSION_ID="$sid" FAKE_WHERE="$work/where" FAKE_VERSION=0.8.0 FAKE_DELAY=20 FAKE_ANSWER=Push \
+    "$hook" --mark-tool >"$work/out" & hp=$!; t0=$(date +%s)
+  sleep 1.5; echo "$1" >"$work/where"; wait "$hp"; t1=$(date +%s)
+}
+# The notice is posted from a detached process, into a log that already has the banner's line.
+logged() { for _ in $(seq 30); do grep -q "$1" "$log" && return 0; sleep 0.1; done; return 1; }
+switch_mid_question unsure
 if [ $((t1 - t0)) -le 5 ] && [ ! -s "$work/out" ] && grep -q ask-killed "$log"; then ok
 else fail "switched to Aero mid-question: banner withdrawn ($((t1 - t0)) s)"; fi
+if logged 'Claude has a question' && [ -e "$marks/${sid:0:8}" ] && [ -e "$marks/${sid:0:8}.question" ]; then ok
+else fail "unsure mid-question: the question notice takes the banner's place"; fi
+switch_mid_question watching
+if grep -q ask-killed "$log" && [ ! -e "$marks/${sid:0:8}" ] && [ ! -e "$marks/${sid:0:8}.question" ]; then ok
+else fail "switched to the terminal mid-question: no marker left"; fi
+if ! grep -q 'Claude has a question' "$log"; then ok; else fail "switched to the terminal mid-question: no notice"; fi
+keep=1; run_hook "" "$prompt" FAKE_WHERE=elsewhere
+if posted && grep -q '^ask .*needs-you-abcdef12' "$log"; then ok; else fail "after a withdrawn question, the reminder still comes"; fi
 keep=0; prewait=1
 
 if [ "$fails" = 0 ]; then echo "ok: $checks needs-you checks passed"; else echo "$fails of $checks needs-you checks failed"; exit 1; fi

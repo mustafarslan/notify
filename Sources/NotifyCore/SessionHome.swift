@@ -1,5 +1,6 @@
-// The app the asking session runs in, from its environment: with it, another app in front may be known
-// not to be this session's, even a terminal app whose tabs Notify can't read.
+// The app the asking session's environment names. It is no proof of where the session runs: the variables
+// are inherited (by VS Code and its extensions, tmux, Zellij, an IDE started from a shell). So it only ever
+// adds notices: it never makes the verdict `elsewhere`, and so never starts a hold.
 import Foundation
 
 public enum SessionHome: Equatable, Sendable {
@@ -15,27 +16,17 @@ public enum SessionHome: Equatable, Sendable {
         "ghostty": "com.mitchellh.ghostty", "WezTerm": "com.github.wez.wezterm",
     ]
 
-    /// Terminal apps that put their own TERM_PROGRAM (Aero: its variables) on their sessions. A session
-    /// running in one would say so, which a session in kitty, Alacritty or a JetBrains IDE started from
-    /// Terminal doesn't: it keeps Terminal's.
-    static let selfMarking = Set(termPrograms.values).union(["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"])
-
-    /// Could a session that names another home be running in `app` all the same?
-    static func mayHideIn(_ app: String) -> Bool {
-        Presence.isTerminal(app) && !selfMarking.contains(app) && !Aero.isAeroBundle(app)
-    }
-
-    /// Aero goes first: an Aero shell may carry another app's TERM_PROGRAM. A multiplexer (TMUX, STY) may
-    /// carry the TERM_PROGRAM of a terminal it is no longer shown in: unknown.
-    public static func app(env: [String: String] = ProcessInfo.processInfo.environment) -> SessionHome? {
-        if Aero.inAeroTerminal(env) { return .aero }
+    /// A multiplexer's session may be shown anywhere: unknown, checked first. Then Aero, since an Aero
+    /// shell may carry another app's TERM_PROGRAM.
+    public static func app(env: [String: String]) -> SessionHome? {
         if isMultiplexed(env) { return nil }
+        if Aero.inAeroTerminal(env) { return .aero }
         return env["TERM_PROGRAM"].flatMap { termPrograms[$0] }.map(SessionHome.terminal)
     }
 
-    /// Under tmux or screen, whose panes have ttys of their own: never the tty of the tab they are shown in.
-    public static func isMultiplexed(_ env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        ["TMUX", "STY"].contains { !(env[$0] ?? "").isEmpty }
+    /// Under tmux, screen or Zellij. Their panes have ttys of their own: never the tty of the tab they are shown in.
+    public static func isMultiplexed(_ env: [String: String]) -> Bool {
+        ["TMUX", "STY", "ZELLIJ"].contains { !(env[$0] ?? "").isEmpty }
     }
 
     public func isApp(_ bundle: String) -> Bool {
@@ -47,24 +38,30 @@ public enum SessionHome: Equatable, Sendable {
 }
 
 extension Presence {
-    /// `terminalTab`: the tty of the selected tab of Terminal's front window, asked only when Terminal is in front.
-    public init(locked: Bool, idleSeconds: Int, frontApp: String?, home: SessionHome?, tty: String?,
-                multiplexed: Bool = false, terminalTab: () -> String?) {
+    /// `env`: the asking session's. `terminalTab`: the tty of the selected tab of Terminal's front window,
+    /// asked only when Terminal is in front and there is a tty to compare.
+    public init(locked: Bool, idleSeconds: Int, frontApp: String?, tty: String?, env: [String: String],
+                terminalTab: () -> String?) {
+        let home = SessionHome.app(env: env), multiplexed = SessionHome.isMultiplexed(env)
+        // The environment names an app, and another one is in front.
+        let otherApp = frontApp.map { !(home?.isApp($0) ?? true) } ?? false
         var watching: Bool? = nil
         var unsure: Bool? = nil
-        if let home, let frontApp, !home.isApp(frontApp) {
-            // Another app than the session's. The environment may be inherited, so for some apps that isn't sure.
-            if SessionHome.mayHideIn(frontApp) { unsure = true } else { watching = false }
-        } else if let tty, !tty.isEmpty {
-            if frontApp == "com.apple.Terminal" {
-                if multiplexed { unsure = true } else if let tab = terminalTab() { watching = tab == tty }
-            } else if let frontApp, !Presence.isTerminal(frontApp) {
-                watching = false
+        if frontApp == "com.apple.Terminal" {
+            if let tty, !tty.isEmpty, let tab = terminalTab() {
+                if tab == tty { watching = true }
+                else if multiplexed { unsure = true }   // a pane's tty is no tab's
+                else { watching = false }
+            } else if otherApp {
+                unsure = true
             }
+        } else if let frontApp, Presence.isTerminal(frontApp) {
+            // Its tabs can't be read. An Aero in front of an Aero session: its row may or may not be the one shown.
+            if otherApp || multiplexed || (home == .aero && Aero.isAeroBundle(frontApp)) { unsure = true }
+        } else if frontApp != nil, let tty, !tty.isEmpty {
+            watching = false
         }
         self.init(locked: locked, idleSeconds: idleSeconds, frontApp: frontApp, watching: watching)
-        // An Aero in front of an Aero session: its row may or may not be the one shown.
-        if home == .aero, let frontApp, Aero.isAeroBundle(frontApp) { unsure = true }
         self.unsure = unsure
     }
 }

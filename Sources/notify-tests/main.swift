@@ -323,7 +323,7 @@ do {
     expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": plain]), "Aero: not a socket")
     expect(!Aero.inAeroTerminal(["AERO_HOOK_SOCKET": sock]), "Aero: no worktree id")
     expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "", "AERO_HOOK_SOCKET": sock]), "Aero: empty worktree id")
-    // The app a session runs in (presence): Aero first, else an exact TERM_PROGRAM.
+    // The app a session's environment names (presence): no multiplexer, then Aero, else an exact TERM_PROGRAM.
     let aeroShell = ["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": sock]
     for (term, id) in [("Apple_Terminal", "com.apple.Terminal"), ("iTerm.app", "com.googlecode.iterm2"),
                        ("ghostty", "com.mitchellh.ghostty"), ("WezTerm", "com.github.wez.wezterm")] {
@@ -340,71 +340,117 @@ do {
            == .terminal("com.googlecode.iterm2"), "home: a stale Aero export doesn't make it Aero")
 
     func look(_ env: [String: String], front: String?, tty: String? = "/dev/ttys003", tab: String? = nil) -> Presence {
-        Presence(locked: false, idleSeconds: 9, frontApp: front, home: SessionHome.app(env: env), tty: tty) { tab }
+        Presence(locked: false, idleSeconds: 9, frontApp: front, tty: tty, env: env) { tab }
     }
+    func isUnsure(_ p: Presence) -> Bool { p.watching == nil && p.verdict == .watching && p.unsure == true }
     let terminal = ["TERM_PROGRAM": "Apple_Terminal"], iterm = ["TERM_PROGRAM": "iTerm.app"]
-    let aeroApp = "me.mustafarslan.aero", terminalApp = "com.apple.Terminal"
-    expect(look(terminal, front: aeroApp).verdict == .elsewhere, "a Terminal session, Aero in front: elsewhere")
-    expect(look(terminal, front: aeroApp, tty: nil).verdict == .elsewhere, "the same with no tty: elsewhere")
-    expect(look(iterm, front: "com.microsoft.VSCode").verdict == .elsewhere, "an iTerm session, VS Code in front: elsewhere")
-    expect(look(iterm, front: terminalApp, tab: "/dev/ttys003").verdict == .elsewhere, "an iTerm session, Terminal in front: elsewhere")
-    expect(look(aeroShell, front: terminalApp, tab: "/dev/ttys003").verdict == .elsewhere, "an Aero session, Terminal in front: elsewhere")
+    let aeroApp = "me.mustafarslan.aero", terminalApp = "com.apple.Terminal", itermApp = "com.googlecode.iterm2"
+    let terminalFronts = Presence.terminalApps.sorted() + ["com.jetbrains.goland", aeroApp, "me.mustafarslan.aero.dev"]
+
+    // Another terminal app than the one the environment names: no hold, but the notices are posted.
+    for (env, own) in [(terminal, terminalApp), (iterm, itermApp), (aeroShell, aeroApp)] {
+        let name = env["TERM_PROGRAM"] ?? "Aero"
+        let home = SessionHome.app(env: env)!
+        expect(home.isApp(own), "\(name): its own app")
+        for front in terminalFronts where front != terminalApp && !home.isApp(front) {
+            expect(isUnsure(look(env, front: front)), "\(name), \(front) in front: unsure")
+            expect(isUnsure(look(env, front: front, tty: nil)), "\(name), \(front) in front, no tty: unsure")
+        }
+        let safari = look(env, front: "com.apple.Safari")
+        expect(safari.watching == false && safari.verdict == .elsewhere && safari.unsure == nil, "\(name), Safari in front: elsewhere")
+    }
+    let inIterm = look(iterm, front: itermApp)
+    expect(inIterm.verdict == .watching && inIterm.unsure == nil, "its own unreadable terminal in front: watching")
+    expect(isUnsure(look(aeroShell, front: aeroApp)), "an Aero session, Aero in front: unsure")
+    expect(isUnsure(look(aeroShell, front: "me.mustafarslan.aero.dev")), "an Aero session, a Debug Aero in front: unsure")
     for env in [["TERM_PROGRAM": "tmux"], ["TERM_PROGRAM": "vscode"], [:]] {
         let p = look(env, front: aeroApp)
         expect(p.verdict == .watching && p.watching == nil && p.unsure == nil, "unknown home \(env): as before")
     }
-    for front in [aeroApp, "me.mustafarslan.aero.dev"] {
-        let p = look(aeroShell, front: front)
-        expect(p.verdict == .watching && p.watching == nil && p.unsure == true, "an Aero session, \(front) in front: watching, unsure")
+
+    // Terminal in front: its selected tab decides.
+    for env in [terminal, iterm, aeroShell, [:]] {
+        let name = env["TERM_PROGRAM"] ?? (env.isEmpty ? "unknown" : "Aero")
+        let same = look(env, front: terminalApp, tab: "/dev/ttys003")
+        expect(same.watching == true && same.unsure == nil, "\(name), this tab in front: watching")
+        let other = look(env, front: terminalApp, tab: "/dev/ttys004")
+        expect(other.watching == false && other.unsure == nil, "\(name), another tab in front: not watching")
     }
-    let inIterm = look(iterm, front: "com.googlecode.iterm2")
-    expect(inIterm.verdict == .watching && inIterm.unsure == nil, "its own unreadable terminal in front: watching")
-    expect(look(terminal, front: terminalApp, tab: "/dev/ttys003").watching == true, "Terminal's own tab in front: watching")
-    expect(look(terminal, front: terminalApp, tab: "/dev/ttys004").watching == false, "another Terminal tab in front: not watching")
-    expect(look(terminal, front: terminalApp).verdict == .watching, "Terminal's tab unreadable: watching")
-    expect(look([:], front: terminalApp, tab: "/dev/ttys004").watching == false, "unknown home: Terminal's tab check as before")
+    let unread: [([String: String], String, Bool?)] = [(terminal, "Terminal", nil), ([:], "unknown", nil),
+                                                       (iterm, "iTerm", true), (aeroShell, "Aero", true)]
+    for (env, name, unsure) in unread {
+        let unreadable = look(env, front: terminalApp)
+        expect(unreadable.watching == nil && unreadable.verdict == .watching && unreadable.unsure == unsure, "\(name), tab unreadable")
+        let noTTY = look(env, front: terminalApp, tty: nil, tab: "/dev/ttys004")
+        expect(noTTY.watching == nil && noTTY.verdict == .watching && noTTY.unsure == unsure, "\(name), Terminal in front, no tty")
+    }
     expect(look(terminal, front: nil).watching == nil, "front app unknown: can't tell")
-    // A multiplexer can carry another terminal's TERM_PROGRAM: the home is unknown.
-    for mux in ["TMUX", "STY"] {
-        let env = terminal.merging([mux: "x"]) { a, _ in a }
-        expect(SessionHome.app(env: env) == nil, "home: unknown under \(mux)")
-        let p = look(env, front: aeroApp)
-        expect(p.verdict == .watching && p.unsure == nil, "under \(mux), Aero in front: as an unknown home")
-        expect(SessionHome.app(env: terminal.merging([mux: ""]) { a, _ in a }) == .terminal(terminalApp), "home: an empty \(mux)")
-        expect(SessionHome.app(env: aeroShell.merging([mux: "x"]) { a, _ in a }) == .aero, "home: an Aero shell goes before \(mux)")
-    }
-    // Another app in front of a known home. Elsewhere only when a session running in that app would say so.
-    let marking = [terminalApp, "com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
-                   "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", aeroApp, "me.mustafarslan.aero.dev"]
-    let silent = Presence.terminalApps.subtracting(marking).sorted() + ["com.jetbrains.goland"]
-    expect(["net.kovidgoyal.kitty", "org.alacritty"].allSatisfy(silent.contains), "kitty and Alacritty don't mark their sessions")
-    for (env, own) in [(terminal, terminalApp), (iterm, "com.googlecode.iterm2"), (aeroShell, aeroApp)] {
-        let home = SessionHome.app(env: env)!
-        expect(look(env, front: "com.apple.Safari").verdict == .elsewhere, "\(home), not a terminal in front: elsewhere")
-        for front in marking where !home.isApp(front) {
-            let p = look(env, front: front, tab: "/dev/ttys003")
-            expect(p.watching == false && p.verdict == .elsewhere && p.unsure == nil, "\(home), \(front) in front: elsewhere")
+
+    // A multiplexer: the home is unknown, before Aero too, and no terminal in front is surely this session's or surely not.
+    for mux in ["TMUX", "STY", "ZELLIJ"] {
+        for base in [terminal, aeroShell] {
+            let env = base.merging([mux: "x"]) { a, _ in a }
+            expect(SessionHome.isMultiplexed(env) && SessionHome.app(env: env) == nil, "home: unknown under \(mux)")
+            expect(isUnsure(look(env, front: aeroApp)), "under \(mux), Aero in front: unsure")
+            expect(isUnsure(look(env, front: itermApp)), "under \(mux), iTerm in front: unsure")
+            expect(isUnsure(look(env, front: terminalApp, tab: "/dev/ttys004")), "under \(mux), a tab that isn't the pane's: unsure")
+            expect(look(env, front: terminalApp, tab: "/dev/ttys003").watching == true, "under \(mux), the session's own tty in front: watching")
+            let safari = look(env, front: "com.apple.Safari")
+            expect(safari.verdict == .elsewhere && safari.unsure == nil, "under \(mux), Safari in front: elsewhere")
         }
-        for front in silent {
-            let p = look(env, front: front)
-            expect(p.watching == nil && p.verdict == .watching && p.unsure == true, "\(home), \(front) in front: unsure")
-        }
-        expect(!home.isApp(own) || look(env, front: own).unsure == (home == .aero ? true : nil), "\(home), its own app: unsure only for Aero")
+        let empty = terminal.merging([mux: ""]) { a, _ in a }
+        expect(!SessionHome.isMultiplexed(empty) && SessionHome.app(env: empty) == .terminal(terminalApp), "home: an empty \(mux)")
     }
-    // JetBrains, kitty and Alacritty with a TERM_PROGRAM inherited from Terminal: never a hold while one is in front.
-    for front in ["com.jetbrains.goland", "net.kovidgoyal.kitty", "org.alacritty"] {
-        for tty in ["/dev/ttys003", nil] {
-            expect(look(terminal, front: front, tty: tty).verdict != .elsewhere, "inherited Apple_Terminal, \(front): not elsewhere")
+
+    // The environment never starts a hold: wherever the verdict is `elsewhere`, the rule before it (origin/main's,
+    // written out here) said so too. It differs only for a multiplexer's pane with Terminal in front.
+    func before(front: String?, tty: String?, tab: String?) -> Presence.Verdict {
+        var watching: Bool? = nil
+        if let tty, !tty.isEmpty {
+            if front == "com.apple.Terminal" {
+                if let tab { watching = tab == tty }
+            } else if let front, !Presence.isTerminal(front) {
+                watching = false
+            }
+        }
+        if watching == true { return .watching }
+        if watching == nil, let front, Presence.isTerminal(front) { return .watching }
+        return .elsewhere
+    }
+    let homes: [[String: String]] = [terminal, iterm, ["TERM_PROGRAM": "ghostty"], ["TERM_PROGRAM": "WezTerm"],
+                                     ["TERM_PROGRAM": "vscode"], aeroShell, [:]]
+    let fronts: [String?] = [nil, "com.apple.Safari"] + terminalFronts.map { Optional($0) }
+    let ttys: [String?] = [nil, "", "/dev/ttys003"]
+    let tabs: [String?] = [nil, "/dev/ttys003", "/dev/ttys004"]
+    var newHolds: [String] = [], otherChanges: [String] = []
+    for home in homes {
+        for mux in ["", "TMUX", "STY", "ZELLIJ"] {
+            let env = mux.isEmpty ? home : home.merging([mux: "x"]) { a, _ in a }
+            for front in fronts {
+                for tty in ttys {
+                    for tab in tabs {
+                        let now = look(env, front: front, tty: tty, tab: tab)
+                        let old = before(front: front, tty: tty, tab: tab)
+                        let what = "\(env) \(front ?? "-") \(tty ?? "-") \(tab ?? "-")"
+                        if now.verdict == .elsewhere && old != .elsewhere { newHolds.append(what) }
+                        let pane = !mux.isEmpty && front == terminalApp && now.unsure == true
+                        if now.verdict != old && !pane { otherChanges.append(what) }
+                    }
+                }
+            }
         }
     }
+    expect(newHolds.isEmpty, "the environment never makes the verdict elsewhere: \(newHolds.count), first \(newHolds.first ?? "")")
+    expect(otherChanges.isEmpty, "the verdict changes only for a pane with Terminal in front: \(otherChanges.first ?? "")")
+
     // What `notify presence` prints.
     let unsureJSON = look(aeroShell, front: aeroApp).json
     expect(unsureJSON["unsure"] as? Bool == true && unsureJSON["verdict"] as? String == "watching"
            && unsureJSON["watching"] == nil, "json: unsure")
-    let sureJSON = look(terminal, front: aeroApp).json
-    expect(sureJSON["unsure"] == nil && sureJSON["watching"] as? Bool == false && sureJSON["verdict"] as? String == "elsewhere"
-           && sureJSON["frontApp"] as? String == aeroApp && sureJSON["idleSeconds"] as? Int == 9
-           && sureJSON["locked"] as? Bool == false, "json: every other key, no unsure")
+    let sureJSON = look(terminal, front: "com.apple.Safari").json
+    expect(sureJSON["unsure"] == nil && sureJSON["watching"] as? Bool == false, "json: watching, no unsure")
+    expect(sureJSON["verdict"] as? String == "elsewhere" && sureJSON["frontApp"] as? String == "com.apple.Safari", "json: verdict and app")
+    expect(sureJSON["idleSeconds"] as? Int == 9 && sureJSON["locked"] as? Bool == false, "json: idle and locked")
     close(fd)
     try? FileManager.default.removeItem(atPath: dir)
     expect(Aero.ownerPID(["AERO_HOOK_PID": "4242"]) == 4242, "Aero: owner pid read")
@@ -448,12 +494,6 @@ do {
 
 // Presence: whether an approval banner may hold Claude's prompt back.
 expect(Presence(locked: true, idleSeconds: 0, frontApp: "com.apple.Safari", watching: false).verdict == .away, "locked: away")
-// tmux or screen shown in a Terminal tab: the pane's tty is never the tab's, so no banner may hold its prompt.
-let pane = Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", home: nil, tty: "/dev/ttys009", multiplexed: true) { "/dev/ttys001" }
-expect(pane.verdict == .watching && pane.unsure == true, "a multiplexer's pane, Terminal in front: unsure, no hold")
-expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Safari", home: nil, tty: "/dev/ttys009", multiplexed: true) { nil }.verdict == .elsewhere, "a multiplexer's pane, another app in front: elsewhere")
-expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", home: nil, tty: "/dev/ttys009") { "/dev/ttys001" }.verdict == .elsewhere, "no multiplexer, another tab in front: elsewhere")
-expect(SessionHome.isMultiplexed(["TMUX": "/tmp/t,1,0"]) && SessionHome.isMultiplexed(["STY": "1.x"]) && !SessionHome.isMultiplexed(["TMUX": ""]) && !SessionHome.isMultiplexed([:]), "TMUX or STY: multiplexed")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: true).verdict == .watching, "this tab in front: watching")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: false).verdict == .elsewhere, "another Terminal tab: elsewhere")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.googlecode.iterm2", watching: nil).verdict == .watching, "a terminal Notify can't read: no hold")

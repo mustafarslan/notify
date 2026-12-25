@@ -108,8 +108,8 @@ session_tty() {
   done
 }
 # where: away | watching | elsewhere (notify presence's verdict), or nothing when it can't tell.
-# "watching unsure": maybe not looking at this session (an Aero in front of an Aero session, maybe on
-# another row; or a terminal app in front that the session may not run in).
+# "watching unsure": maybe not looking at this session (another terminal app in front than the one its
+# environment names, an Aero in front of an Aero session, or a multiplexer).
 # Callers act only on a definite answer: the banner holds only for "elsewhere" (and goes for either
 # "watching"), and the notices that hold nothing back are skipped only for a plain "watching".
 where() { /usr/bin/perl -e 'alarm 3; exec @ARGV' "$1" presence ${2:+--tty "$2"} 2>/dev/null | /usr/bin/python3 -I -c 'import json,sys; d=json.load(sys.stdin); v=d.get("verdict",""); print(v + " unsure" if v=="watching" and d.get("unsure") else v)' 2>/dev/null; }
@@ -190,7 +190,7 @@ can_answer() { "$1" --version 2>/dev/null | grep -Eq '^notify ([1-9][0-9]*\.|0\.
 # Prints the answers only when every question got one. Returns 1 when the banner can't ask these
 # questions at all, so the caller posts the plain notice instead.
 answer_on_banner() {
-  local nb="$1" tty="$2" k="$3" i=0 req out answers apid left up
+  local nb="$1" tty="$2" k="$3" i=0 req out answers apid left up w withdrawn=""
   local end=$(( $(date +%s) + 300 )) group="needs-you-${sid:0:8}" helper="$here/needs-you-question.py"
   mkdir -p "$marks" || return 0
   out="$(mktemp -t needs-you)" || return 0
@@ -224,15 +224,24 @@ answer_on_banner() {
     apid=$!
     while kill -0 "$apid" 2>/dev/null; do
       sleep 1
-      case "$(where "$nb" "$tty")" in watching*) kill "$apid" 2>/dev/null; break ;; esac
+      w="$(where "$nb" "$tty")"
+      case "$w" in watching*) withdrawn="$w"; kill "$apid" 2>/dev/null; break ;; esac
     done
     wait "$apid" 2>/dev/null
     note "question $((i + 1)) ended: $(tr -d '\n' <"$out" 2>/dev/null | cut -c1-80)"
     /usr/bin/python3 -I "$helper" collect "$answers" <"$out" 2>/dev/null || break
+    withdrawn=""                                            # answered all the same
     i=$((i + 1))
   done
   trap - TERM HUP INT
   rm -f "$out" "$answers" "$up"
+  # Withdrawn unanswered, and not cleared meanwhile: the markers go, or they would hold back every later
+  # notice. When it may not be this session they look at, the plain notice takes the banner's place.
+  if [ -n "$withdrawn" ] && [ -e "$marks/${sid:0:8}.question" ]; then
+    rm -f "$marks/${sid:0:8}" "$marks/${sid:0:8}.question"
+    [ "$withdrawn" = watching ] || question_notice "$nb"
+  fi
+  return 0                                                  # asked: the caller posts no second notice
 }
 
 # A plan, and a question the banner can't answer: a readable notice with Open session, in the

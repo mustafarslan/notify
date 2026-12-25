@@ -72,6 +72,12 @@ if not_posted && [ ! -e "$marks/${sid:0:8}" ]; then ok; else fail "Aero session 
 
 run_hook "" "$prompt" AERO_SESSION=1 AERO_WORKTREE_ID=wt1 AERO_HOOK_SOCKET="$work/gone.sock"
 if posted; then ok; else fail "stale AERO_HOOK_SOCKET (no file): notice still posted"; fi
+# A crashed Aero's socket file, and its pid gone: Aero won't banner it. With the pid alive, it will.
+( : ) & gone=$!; wait "$gone"
+run_hook "" "$prompt" AERO_SESSION=1 AERO_WORKTREE_ID=wt1 AERO_HOOK_SOCKET="$sock" AERO_HOOK_PID="$gone"
+if posted; then ok; else fail "a crashed Aero (socket file left, pid gone): notice posted"; fi
+run_hook "" "$prompt" AERO_SESSION=1 AERO_WORKTREE_ID=wt1 AERO_HOOK_SOCKET="$sock" AERO_HOOK_PID="$$"
+if posted; then fail "a live Aero (its pid runs): no notice"; else ok; fi
 
 run_hook "" "$prompt" AERO_SESSION=1 AERO_WORKTREE_ID=wt1 AERO_HOOK_SOCKET="$work/plain-file"
 if posted; then ok; else fail "AERO_HOOK_SOCKET is a plain file, not a socket: notice still posted"; fi

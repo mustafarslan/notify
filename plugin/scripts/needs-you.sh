@@ -79,7 +79,9 @@ claude_pid() {
   return 1
 }
 aero_marked() { [ -n "${AERO_WORKTREE_ID:-}" ] && { [ "${AERO_SESSION:-}" = 1 ] || aero_launched; }; }
-in_aero() { aero_marked && [ -S "${AERO_HOOK_SOCKET:-}" ]; }
+# A crashed Aero leaves its socket's file behind: with its pid known, that process must still run.
+aero_alive() { case "${AERO_HOOK_PID:-}" in ''|*[!0-9]*) return 0 ;; *) kill -0 "$AERO_HOOK_PID" 2>/dev/null ;; esac; }
+in_aero() { aero_marked && [ -S "${AERO_HOOK_SOCKET:-}" ] && aero_alive; }
 
 # Opt-in debug log: the word "debug" in the switch file writes each decision to needs-you.log.
 note() { case "$(cat "$on" 2>/dev/null)" in *debug*) printf '%s %s %s\n' "$(date +%T)" "${sid:0:8}" "$*" >>"$cfg/needs-you.log" 2>/dev/null ;; esac; return 0; }

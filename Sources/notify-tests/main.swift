@@ -448,6 +448,12 @@ do {
 
 // Presence: whether an approval banner may hold Claude's prompt back.
 expect(Presence(locked: true, idleSeconds: 0, frontApp: "com.apple.Safari", watching: false).verdict == .away, "locked: away")
+// tmux or screen shown in a Terminal tab: the pane's tty is never the tab's, so no banner may hold its prompt.
+let pane = Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", home: nil, tty: "/dev/ttys009", multiplexed: true) { "/dev/ttys001" }
+expect(pane.verdict == .watching && pane.unsure == true, "a multiplexer's pane, Terminal in front: unsure, no hold")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Safari", home: nil, tty: "/dev/ttys009", multiplexed: true) { nil }.verdict == .elsewhere, "a multiplexer's pane, another app in front: elsewhere")
+expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", home: nil, tty: "/dev/ttys009") { "/dev/ttys001" }.verdict == .elsewhere, "no multiplexer, another tab in front: elsewhere")
+expect(SessionHome.isMultiplexed(["TMUX": "/tmp/t,1,0"]) && SessionHome.isMultiplexed(["STY": "1.x"]) && !SessionHome.isMultiplexed(["TMUX": ""]) && !SessionHome.isMultiplexed([:]), "TMUX or STY: multiplexed")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: true).verdict == .watching, "this tab in front: watching")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.apple.Terminal", watching: false).verdict == .elsewhere, "another Terminal tab: elsewhere")
 expect(Presence(locked: false, idleSeconds: 9, frontApp: "com.googlecode.iterm2", watching: nil).verdict == .watching, "a terminal Notify can't read: no hold")

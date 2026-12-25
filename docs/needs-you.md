@@ -31,6 +31,7 @@
     once you answer.
   - **App unknown:** a terminal app or IDE in front that Notify can't read counts as watching, with no
     banner and no notice. With Terminal in front, its selected tab is checked, as for a Terminal session.
+    Under tmux or screen that check can't tell (a pane has its own tty): **unsure**.
 - **Debug log:** add the word `debug` to `~/.config/notify/needs-you.on` and each decision
   (posted, skipped and why, banner answers) is written to `~/.config/notify/needs-you.log`.
 - `notify presence [--tty PATH]` prints what decides this: locked, idle time, the front app,

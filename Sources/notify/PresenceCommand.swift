@@ -12,7 +12,8 @@ func currentPresence(tty: String?) -> Presence {
     let anyInput = CGEventType(rawValue: ~0) ?? .null
     let idle = Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput))
     let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    return Presence(locked: locked, idleSeconds: idle, frontApp: front, home: SessionHome.app(), tty: tty) {
+    return Presence(locked: locked, idleSeconds: idle, frontApp: front, home: SessionHome.app(), tty: tty,
+                    multiplexed: SessionHome.isMultiplexed()) {
         // The selected tab of Terminal's front window: is it this session's?
         var err: NSDictionary?
         let script = #"tell application "Terminal" to get tty of selected tab of front window"#

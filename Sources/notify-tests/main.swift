@@ -323,6 +323,47 @@ do {
     expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": plain]), "Aero: not a socket")
     expect(!Aero.inAeroTerminal(["AERO_HOOK_SOCKET": sock]), "Aero: no worktree id")
     expect(!Aero.inAeroTerminal(["AERO_WORKTREE_ID": "", "AERO_HOOK_SOCKET": sock]), "Aero: empty worktree id")
+    // The app a session runs in (presence): Aero first, else an exact TERM_PROGRAM.
+    let aeroShell = ["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": sock]
+    for (term, id) in [("Apple_Terminal", "com.apple.Terminal"), ("iTerm.app", "com.googlecode.iterm2"),
+                       ("ghostty", "com.mitchellh.ghostty"), ("WezTerm", "com.github.wez.wezterm")] {
+        expect(SessionHome.app(env: ["TERM_PROGRAM": term]) == .terminal(id), "home: \(term)")
+    }
+    for term in ["tmux", "vscode", "iterm.app", "Apple_Terminal ", ""] {
+        expect(SessionHome.app(env: ["TERM_PROGRAM": term]) == nil, "home: unknown for \(term.debugDescription)")
+    }
+    expect(SessionHome.app(env: [:]) == nil, "home: unknown with no TERM_PROGRAM")
+    expect(SessionHome.app(env: aeroShell) == .aero, "home: an Aero shell")
+    expect(SessionHome.app(env: aeroShell.merging(["TERM_PROGRAM": "Apple_Terminal"]) { a, _ in a }) == .aero,
+           "home: Aero goes before an inherited TERM_PROGRAM")
+    expect(SessionHome.app(env: ["AERO_WORKTREE_ID": "wt1", "AERO_HOOK_SOCKET": dir + "/gone.sock", "TERM_PROGRAM": "iTerm.app"])
+           == .terminal("com.googlecode.iterm2"), "home: a stale Aero export doesn't make it Aero")
+
+    func look(_ env: [String: String], front: String?, tty: String? = "/dev/ttys003", tab: String? = nil) -> Presence {
+        Presence(locked: false, idleSeconds: 9, frontApp: front, home: SessionHome.app(env: env), tty: tty) { tab }
+    }
+    let terminal = ["TERM_PROGRAM": "Apple_Terminal"], iterm = ["TERM_PROGRAM": "iTerm.app"]
+    let aeroApp = "me.mustafarslan.aero", terminalApp = "com.apple.Terminal"
+    expect(look(terminal, front: aeroApp).verdict == .elsewhere, "a Terminal session, Aero in front: elsewhere")
+    expect(look(terminal, front: aeroApp, tty: nil).verdict == .elsewhere, "the same with no tty: elsewhere")
+    expect(look(iterm, front: "com.microsoft.VSCode").verdict == .elsewhere, "an iTerm session, VS Code in front: elsewhere")
+    expect(look(iterm, front: terminalApp, tab: "/dev/ttys003").verdict == .elsewhere, "an iTerm session, Terminal in front: elsewhere")
+    expect(look(aeroShell, front: terminalApp, tab: "/dev/ttys003").verdict == .elsewhere, "an Aero session, Terminal in front: elsewhere")
+    for env in [["TERM_PROGRAM": "tmux"], ["TERM_PROGRAM": "vscode"], [:]] {
+        let p = look(env, front: aeroApp)
+        expect(p.verdict == .watching && p.watching == nil && p.unsure == nil, "unknown home \(env): as before")
+    }
+    for front in [aeroApp, "me.mustafarslan.aero.dev"] {
+        let p = look(aeroShell, front: front)
+        expect(p.verdict == .watching && p.watching == nil && p.unsure == true, "an Aero session, \(front) in front: watching, unsure")
+    }
+    let inIterm = look(iterm, front: "com.googlecode.iterm2")
+    expect(inIterm.verdict == .watching && inIterm.unsure == nil, "its own unreadable terminal in front: watching")
+    expect(look(terminal, front: terminalApp, tab: "/dev/ttys003").watching == true, "Terminal's own tab in front: watching")
+    expect(look(terminal, front: terminalApp, tab: "/dev/ttys004").watching == false, "another Terminal tab in front: not watching")
+    expect(look(terminal, front: terminalApp).verdict == .watching, "Terminal's tab unreadable: watching")
+    expect(look([:], front: terminalApp, tab: "/dev/ttys004").watching == false, "unknown home: Terminal's tab check as before")
+    expect(look(terminal, front: nil).watching == nil, "front app unknown: can't tell")
     close(fd)
     try? FileManager.default.removeItem(atPath: dir)
     expect(Aero.ownerPID(["AERO_HOOK_PID": "4242"]) == 4242, "Aero: owner pid read")

@@ -12,6 +12,9 @@ public struct Presence: Codable, Equatable, Sendable {
     /// Is the asking session's terminal tab the one in front? nil: can't tell (no tty given, or a
     /// terminal app whose tabs Notify can't read).
     public var watching: Bool?
+    /// An Aero session with an Aero in front: `watching` is nil because Notify can't see rows, so a
+    /// notice that holds nothing back should still be posted. nil otherwise.
+    public var unsure: Bool?
 
     public init(locked: Bool, idleSeconds: Int, frontApp: String?, watching: Bool?) {
         self.locked = locked; self.idleSeconds = idleSeconds; self.frontApp = frontApp; self.watching = watching
@@ -37,7 +40,7 @@ public struct Presence: Codable, Equatable, Sendable {
         /// Locked or away: no one can answer a banner now; let Claude's prompt show (the reminder
         /// waits in Notification Center).
         case away
-        /// Looking at this session's terminal, or at a terminal Notify can't see into: no hold.
+        /// Looking at this session's terminal, or at a terminal Notify can't see into that may be its own: no hold.
         case watching
         /// At the Mac, elsewhere: the banner can ask, holding the prompt back for a short while.
         case elsewhere

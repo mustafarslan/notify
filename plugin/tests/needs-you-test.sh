@@ -18,6 +18,8 @@ cat >"$work/bin/notify" <<'FAKE'
 if [ "${1:-}" = presence ]; then
   [ -n "${FAKE_LOCK_ON_PRESENCE:-}" ] && : >"$FAKE_LOCK_ON_PRESENCE"   # a self-test starts mid-hook
   w="${FAKE_WHERE:-}"; [ -f "$w" ] && w="$(cat "$w")"
+  # "unsure": watching, but an Aero is in front and notify can't see which row.
+  [ "$w" = unsure ] && { echo '{"unsure":true,"verdict":"watching"}'; exit 0; }
   [ -n "$w" ] && echo "{\"verdict\":\"$w\"}"; exit 0
 fi
 printf '%s\n' "$*" >>"$NOTIFY_FAKE_LOG"
@@ -257,6 +259,26 @@ run_hook "" "$prompt" FAKE_WHERE=watching
 if not_posted; then ok; else fail "reminder skipped while watching that terminal"; fi
 run_hook "" "$prompt" FAKE_WHERE=elsewhere
 if posted; then ok; else fail "reminder posted when elsewhere"; fi
+
+# Unsure (an Aero session, an Aero in front): the notices that hold nothing back are posted; the
+# banner, which holds Claude's prompt, is not. With no "unsure" field, watching skips them all.
+run_hook "" "$prompt" FAKE_WHERE=unsure
+if posted && grep -q '^ask .*needs-you-abcdef12' "$log"; then ok; else fail "unsure: reminder posted"; fi
+banner FAKE_WHERE=unsure FAKE_ANSWER=Allow
+if [ ! -s "$out" ] && ! grep -q '^ask' "$log" 2>/dev/null; then ok; else fail "unsure: no hold"; fi
+plan_req='{"tool_name":"ExitPlanMode","tool_input":{"plan":"# Ship it"}}'
+prewait=0
+run_hook --mark-tool "$plan_req" FAKE_WHERE=unsure
+if posted && grep -q 'Claude has a plan' "$log"; then ok; else fail "unsure: question notice posted"; fi
+run_hook --mark-tool "$plan_req" FAKE_WHERE=watching
+if not_posted; then ok; else fail "watching, no unsure field: no question notice"; fi
+prewait=1
+# Switching to an Aero mid-hold still withdraws the banner.
+echo elsewhere >"$work/where"
+direct FAKE_WHERE="$work/where"; hp=$!; t0=$(date +%s)
+sleep 1.5; echo unsure >"$work/where"; wait "$hp"; t1=$(date +%s)
+if [ $((t1 - t0)) -le 5 ] && [ ! -s "$out" ] && grep -q ask-killed "$log"; then ok
+else fail "switched to Aero mid-hold: banner withdrawn ($((t1 - t0)) s)"; fi
 
 # While Aero's GUI self-test runs (its lock exists), nothing is posted; requests are still recorded.
 : >"$work/selftest.lock"
@@ -508,6 +530,13 @@ echo "approvals hold=0" >"$work/home/.config/notify/needs-you.on"
 out="$(run_hook --mark-tool "$two" FAKE_WHERE=elsewhere FAKE_VERSION=0.8.0 FAKE_ANSWER=Push)"
 [ -z "$out" ] && ok || fail "hold=0: questions are not answered from the banner"
 echo approvals >"$work/home/.config/notify/needs-you.on"
+echo elsewhere >"$work/where"; new_log; rm -rf "$marks"
+printf '%s' "$two" | env -i NOTIFY_SELFTEST_LOCK="$work/no-selftest.lock" HOME="$work/home" PATH="$work/bin:/usr/bin:/bin" \
+  NOTIFY_FAKE_LOG="$log" CLAUDE_CODE_SESSION_ID="$sid" FAKE_WHERE="$work/where" FAKE_VERSION=0.8.0 FAKE_DELAY=20 FAKE_ANSWER=Push \
+  "$hook" --mark-tool >"$work/out" & hp=$!; t0=$(date +%s)
+sleep 1.5; echo unsure >"$work/where"; wait "$hp"; t1=$(date +%s)
+if [ $((t1 - t0)) -le 5 ] && [ ! -s "$work/out" ] && grep -q ask-killed "$log"; then ok
+else fail "switched to Aero mid-question: banner withdrawn ($((t1 - t0)) s)"; fi
 keep=0; prewait=1
 
 if [ "$fails" = 0 ]; then echo "ok: $checks needs-you checks passed"; else echo "$fails of $checks needs-you checks failed"; exit 1; fi

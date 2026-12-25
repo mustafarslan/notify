@@ -16,12 +16,20 @@
     waits up to 5 minutes and goes when you switch to that terminal. `hold=0` turns this off too.
   - **Plans** (ExitPlanMode), and questions the banner doesn't answer: a notice with the question or the plan's first
     line and Open session. It goes once you answer.
-  - **When the banner isn't used:** with the screen locked, or that terminal (or another
-    terminal, or an IDE) in front, there is no banner, and Claude's prompt shows at once.
+  - **When the banner isn't used:** with the screen locked, or that terminal in front, or a terminal
+    app or IDE that may be the session's own, there is no banner, and Claude's prompt shows at once.
+- **What counts as that terminal** depends on the app the session runs in, read from its environment:
+  - Aero, when it runs in an Aero shell; else Terminal, iTerm2, Ghostty or WezTerm, by `TERM_PROGRAM`.
+    Any other app in front, a terminal or an IDE too, then counts as elsewhere. In Terminal, the
+    selected tab is checked too.
+  - Unknown (tmux, `vscode`, any other or no `TERM_PROGRAM`): a terminal app or IDE in front that
+    Notify can't read counts as watching, with no banner and no notice.
+  - An Aero session with Aero in front: Notify can't see which row you're on. There is no banner, but
+    the reminder and the plan or question notice are still posted. They go once you answer.
 - **Debug log:** add the word `debug` to `~/.config/notify/needs-you.on` and each decision
   (posted, skipped and why, banner answers) is written to `~/.config/notify/needs-you.log`.
-- `notify presence [--tty PATH]` prints what decides this: locked, idle time, the front app, and
-  whether that Terminal tab is in front.
+- `notify presence [--tty PATH]` prints what decides this: locked, idle time, the front app,
+  whether that terminal is in front (`watching`), and `unsure` for an Aero session with Aero in front.
 - It goes away once every request that waited has been approved and ran (a subagent's
   included), when a waiting subagent stops, when the turn ends, when you type, or when the session ends
   or restarts.

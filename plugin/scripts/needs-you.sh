@@ -108,9 +108,10 @@ session_tty() {
   done
 }
 # where: away | watching | elsewhere (notify presence's verdict), or nothing when it can't tell.
-# Callers act only on a definite answer: the banner holds only for "elsewhere", and the reminder
-# is skipped only for "watching".
-where() { /usr/bin/perl -e 'alarm 3; exec @ARGV' "$1" presence ${2:+--tty "$2"} 2>/dev/null | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("verdict",""))' 2>/dev/null; }
+# "watching unsure": an Aero session with an Aero in front, maybe on another row.
+# Callers act only on a definite answer: the banner holds only for "elsewhere" (and goes for either
+# "watching"), and the notices that hold nothing back are skipped only for a plain "watching".
+where() { /usr/bin/perl -e 'alarm 3; exec @ARGV' "$1" presence ${2:+--tty "$2"} 2>/dev/null | /usr/bin/python3 -I -c 'import json,sys; d=json.load(sys.stdin); v=d.get("verdict",""); print(v + " unsure" if v=="watching" and d.get("unsure") else v)' 2>/dev/null; }
 
 # Asks on a banner while Claude's prompt is held back; prints Claude's decision for Allow or Deny.
 ask_on_banner() {
@@ -152,7 +153,7 @@ print(json.dumps({"title": "Claude needs your approval", "message": msg + (f"\n{
   while kill -0 "$apid" 2>/dev/null; do
     sleep 1
     # Switched to this terminal meanwhile: withdraw the banner, let Claude's prompt show.
-    if [ "$(where "$nb" "$tty")" = watching ]; then kill "$apid" 2>/dev/null; break; fi
+    case "$(where "$nb" "$tty")" in watching*) kill "$apid" 2>/dev/null; break ;; esac
   done
   wait "$apid" 2>/dev/null
   rm -f "$up"
@@ -222,7 +223,7 @@ answer_on_banner() {
     apid=$!
     while kill -0 "$apid" 2>/dev/null; do
       sleep 1
-      if [ "$(where "$nb" "$tty")" = watching ]; then kill "$apid" 2>/dev/null; break; fi
+      case "$(where "$nb" "$tty")" in watching*) kill "$apid" 2>/dev/null; break ;; esac
     done
     wait "$apid" 2>/dev/null
     note "question $((i + 1)) ended: $(tr -d '\n' <"$out" 2>/dev/null | cut -c1-80)"

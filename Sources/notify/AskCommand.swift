@@ -178,7 +178,10 @@ func performAsk(_ req: AskRequest, post: (NoticeRequest) -> NoticeResult) -> Ask
         // With the row's own link (AERO_ROW_URL) the click selects the asking row in that Aero; without one Aero only comes forward.
         let link = Aero.rowLink()
         live = sessionID == nil ? nil : AeroApp.owner().map { app in
-            Ask.LiveSession(name: folder, open: { onMain { link.map { AppActivation.open($0, in: app) } ?? AppActivation.activate(app) } })
+            Ask.LiveSession(name: folder, open: { onMain {
+                if let link, Aero.rowLink(link, fits: app.bundleIdentifier) { return AppActivation.open(link, in: app) }
+                return AppActivation.activate(app)
+            } })
         }
     } else if let id = sessionID, let running = Sessions.list() {
         if let s = running.first(where: { $0.id == id }) {
@@ -234,19 +237,24 @@ enum AppActivation {
         return done.wait(timeout: .now() + 10) == .success && ok
     }
 
-    /// Opens `link` in that same running app (its bundle, so another Aero, a test copy for one, never gets it) and brings it forward.
-    /// Aero selects the row the link names, and only that. True only when that same app took it; else it is brought forward as `activate`.
+    /// Opens `link` in that same running app's bundle (so another Aero, a test copy for one, isn't asked) and brings it forward; Aero
+    /// selects the row the link names, and only that. True only when that same app took it. Only when LaunchServices refused the link
+    /// outright is the app brought forward as `activate` instead: after a timeout or when another process took it nothing more is
+    /// tried, so nothing comes forward twice. (A link Aero itself refuses, past its rate limit, still reads as opened.)
     static func open(_ link: URL, in target: NSRunningApplication) -> Bool {
         guard let url = target.bundleURL, !target.isTerminated else { return false }
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var ok = false
+        nonisolated(unsafe) var refused = false
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.open([link], withApplicationAt: url, configuration: config) { app, error in
             ok = error == nil && app?.processIdentifier == target.processIdentifier
+            refused = error != nil
             done.signal()
         }
-        return (done.wait(timeout: .now() + 10) == .success && ok) || activate(target)
+        guard done.wait(timeout: .now() + 10) == .success else { return false }
+        return ok || (refused && activate(target))
     }
 }
 

@@ -31,6 +31,18 @@ public enum Aero {
         return URL(string: raw)
     }
 
+    /// The scheme the Aero with this bundle id registers: `aero` for a release Aero, `aero-dev` for a Debug one (`.dev`, `.selftest`).
+    /// Each refuses the other's links, so a link is opened only in an Aero whose scheme it has.
+    public static func rowLinkScheme(forBundle id: String?) -> String? {
+        guard let id, isAeroBundle(id) else { return nil }
+        return bundleIDPrefixes.contains(id) ? "aero" : "aero-dev"
+    }
+
+    /// Whether the Aero with this bundle id takes `link` (its scheme).
+    public static func rowLink(_ link: URL, fits bundleID: String?) -> Bool {
+        link.scheme != nil && link.scheme == rowLinkScheme(forBundle: bundleID)
+    }
+
     static func isLowercaseUUID(_ s: String) -> Bool {
         let bytes = Array(s.utf8)
         guard bytes.count == 36 else { return false }

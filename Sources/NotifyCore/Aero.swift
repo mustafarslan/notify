@@ -21,6 +21,39 @@ public enum Aero {
         return bundleIDPrefixes.contains { id == $0 || id.hasPrefix($0 + ".") }
     }
 
+    /// The row link Aero gives a worktree row's main shell (AERO_ROW_URL, `aero://row/<id>`, `aero-dev` for a Debug Aero), which
+    /// selects that row in the Aero it is opened in. Taken only in the exact form Aero itself accepts, and only for the row this
+    /// terminal belongs to (the id equal to AERO_WORKTREE_ID, a lowercase UUID); anything else is nil, and Open session then only
+    /// brings Aero forward. An older Aero, a PR lane or a run sets no AERO_ROW_URL. Not a secret: the id is already in the environment.
+    public static func rowLink(_ env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        guard let id = env["AERO_WORKTREE_ID"], isLowercaseUUID(id), let raw = env["AERO_ROW_URL"],
+              ["aero", "aero-dev"].contains(where: { raw == "\($0)://row/\(id)" }) else { return nil }
+        return URL(string: raw)
+    }
+
+    /// The scheme the Aero with this bundle id registers: `aero` for a release Aero, `aero-dev` for a Debug one (`.dev`, `.selftest`).
+    /// Each refuses the other's links, so a link is opened only in an Aero whose scheme it has.
+    public static func rowLinkScheme(forBundle id: String?) -> String? {
+        guard let id, isAeroBundle(id) else { return nil }
+        return bundleIDPrefixes.contains(id) ? "aero" : "aero-dev"
+    }
+
+    /// Whether the Aero with this bundle id takes `link` (its scheme).
+    public static func rowLink(_ link: URL, fits bundleID: String?) -> Bool {
+        link.scheme != nil && link.scheme == rowLinkScheme(forBundle: bundleID)
+    }
+
+    static func isLowercaseUUID(_ s: String) -> Bool {
+        let bytes = Array(s.utf8)
+        guard bytes.count == 36 else { return false }
+        for (i, b) in bytes.enumerated() {
+            let hyphen = [8, 13, 18, 23].contains(i)
+            let hex = (b >= 0x30 && b <= 0x39) || (b >= 0x61 && b <= 0x66)
+            guard hyphen ? b == 0x2D : hex else { return false }
+        }
+        return true
+    }
+
     /// Does this process run in one of Aero's terminals? AERO_WORKTREE_ID set and AERO_HOOK_SOCKET
     /// naming a live socket (a stale export elsewhere doesn't count; Aero's shells die with Aero).
     /// AERO_HOOK_TOKEN is Aero's secret: never read.

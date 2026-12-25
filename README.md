@@ -49,15 +49,31 @@ It runs only on your machine: a background app with no Dock icon, and an owner-o
 
 ## Quick start
 
-Needs macOS 15 or later and the Xcode Command Line Tools (`xcode-select --install`).
+Needs macOS 15 or later, on Apple silicon or Intel.
+
+```sh
+curl -fsSL https://github.com/mustafarslan/notify/releases/latest/download/install.sh | bash
+```
+
+This downloads the [latest release](https://github.com/mustafarslan/notify/releases/latest), checks its SHA-256, puts
+Notify.app in /Applications, links `notify` into `~/.local/bin` and opens the setup. `notify doctor` checks the result.
+
+The app isn't notarized by Apple. If you download `Notify.zip` in a browser instead, macOS blocks the first launch until you
+choose **Open Anyway** in System Settings → Privacy & Security.
+
+<details>
+<summary>Build from source</summary>
+
+Needs the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/mustafarslan/notify && cd notify
 scripts/install-local.sh                                               # builds Notify.app into /Applications
 /Applications/Notify.app/Contents/MacOS/notify install-cli --user      # links notify into ~/.local/bin
 notify setup        # once: Allow, pick Alerts, Start at login, Send a test
-notify doctor       # checks all of the above
 ```
+
+</details>
 
 Pick **Alerts** in the setup: new apps start as Banners, which slide away after about 5 seconds.
 
@@ -92,8 +108,9 @@ claude plugin install notify@notify-local
 
 ## Updates and security
 
-To update, pull and run `scripts/install-local.sh` again; the next command replaces the running agent. Builds are ad-hoc
-signed: there is no Developer ID build yet, so a sender's name leads the title instead of showing on the left.
+To update, run the install command again (from source: pull and run `scripts/install-local.sh`); the next command
+replaces the running agent. Builds are ad-hoc signed: there is no Developer ID build yet, so a sender's name leads the title
+instead of showing on the left.
 
 - Any program running as you can ask you something, so read what a notification says before you answer it.
 - **Allow** is offered only for a request the banner shows whole.

@@ -451,5 +451,20 @@ do {
 let oldStatus = #"{"authorization":"authorized","alertStyle":"alert","version":"0.3.0","api":1,"showing":0,"waiting":0}"#
 expect((try? JSONDecoder().decode(AgentStatus.self, from: Data(oldStatus.utf8)))?.version == "0.3.0", "older agent status decodes")
 
+// An answer to a question that has ended: the person is told, a stray click isn't reported.
+do {
+    let reply = LateAnswer.notice(wasQuestion: true, action: .reply(" ship it\n"), title: "Deploy?")
+    expect(reply?.title == "Your answer was not sent", "late reply: told it wasn't sent")
+    expect(reply?.body == "“Deploy?” had already ended.\nYou wrote: ship it", "late reply: the typed text comes back")
+    expect(LateAnswer.notice(wasQuestion: true, action: .reply("  "), title: "Deploy?")?.body
+           == "“Deploy?” had already ended.", "late empty reply: no 'You wrote'")
+    expect(LateAnswer.notice(wasQuestion: true, action: .button, title: "Deploy?")?.body
+           == "“Deploy?” had already ended.", "late button: told")
+    expect(LateAnswer.notice(wasQuestion: true, action: .bannerClick, title: "Deploy?") == nil, "late banner click: silent")
+    expect(LateAnswer.notice(wasQuestion: true, action: .dismiss, title: "Deploy?") == nil, "late Close: silent")
+    expect(LateAnswer.notice(wasQuestion: false, action: .reply("x"), title: "Done") == nil, "plain notice: silent")
+    expect(LateAnswer.notice(wasQuestion: false, action: .button, title: "Done") == nil, "plain notice button: silent")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

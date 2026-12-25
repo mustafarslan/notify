@@ -52,7 +52,7 @@ extension Presence {
                 if tab == tty { watching = true }
                 else if multiplexed { unsure = true }   // a pane's tty is no tab's
                 else { watching = false }
-            } else if otherApp {
+            } else if otherApp || multiplexed {
                 unsure = true
             }
         } else if let frontApp, Presence.isTerminal(frontApp) {

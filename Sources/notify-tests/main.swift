@@ -394,6 +394,7 @@ do {
             expect(isUnsure(look(env, front: aeroApp)), "under \(mux), Aero in front: unsure")
             expect(isUnsure(look(env, front: itermApp)), "under \(mux), iTerm in front: unsure")
             expect(isUnsure(look(env, front: terminalApp, tab: "/dev/ttys004")), "under \(mux), a tab that isn't the pane's: unsure")
+            expect(isUnsure(look(env, front: terminalApp)), "under \(mux), Terminal's tab unreadable: unsure")
             expect(look(env, front: terminalApp, tab: "/dev/ttys003").watching == true, "under \(mux), the session's own tty in front: watching")
             let safari = look(env, front: "com.apple.Safari")
             expect(safari.verdict == .elsewhere && safari.unsure == nil, "under \(mux), Safari in front: elsewhere")

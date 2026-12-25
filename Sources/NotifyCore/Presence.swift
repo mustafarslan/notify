@@ -12,8 +12,9 @@ public struct Presence: Codable, Equatable, Sendable {
     /// Is the asking session's terminal tab the one in front? nil: can't tell (no tty given, or a
     /// terminal app whose tabs Notify can't read).
     public var watching: Bool?
-    /// An Aero session with an Aero in front: `watching` is nil because Notify can't see rows, so a
-    /// notice that holds nothing back should still be posted. nil otherwise.
+    /// The verdict is `watching` only in case: an Aero session with an Aero in front (Notify can't see
+    /// rows), or a terminal app in front that the session may or may not run in (SessionHome). A notice
+    /// that holds nothing back should still be posted. nil otherwise.
     public var unsure: Bool?
 
     public init(locked: Bool, idleSeconds: Int, frontApp: String?, watching: Bool?) {
@@ -44,6 +45,15 @@ public struct Presence: Codable, Equatable, Sendable {
         case watching
         /// At the Mac, elsewhere: the banner can ask, holding the prompt back for a short while.
         case elsewhere
+    }
+
+    /// What `notify presence` prints.
+    public var json: [String: Any] {
+        var obj: [String: Any] = ["locked": locked, "idleSeconds": idleSeconds, "verdict": verdict.rawValue]
+        if let frontApp { obj["frontApp"] = frontApp }
+        if let watching { obj["watching"] = watching }
+        if let unsure { obj["unsure"] = unsure }
+        return obj
     }
 
     public var verdict: Verdict {

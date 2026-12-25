@@ -22,11 +22,7 @@ func currentPresence(tty: String?) -> Presence {
 }
 
 func runPresence(tty: String?) -> Never {
-    let p = currentPresence(tty: tty)
-    var obj: [String: Any] = ["locked": p.locked, "idleSeconds": p.idleSeconds, "verdict": p.verdict.rawValue]
-    if let f = p.frontApp { obj["frontApp"] = f }
-    if let w = p.watching { obj["watching"] = w }
-    if let u = p.unsure { obj["unsure"] = u }
+    let obj = currentPresence(tty: tty).json
     let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     print(String(decoding: data, as: UTF8.self))
     exit(0)

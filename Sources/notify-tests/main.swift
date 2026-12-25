@@ -364,6 +364,47 @@ do {
     expect(look(terminal, front: terminalApp).verdict == .watching, "Terminal's tab unreadable: watching")
     expect(look([:], front: terminalApp, tab: "/dev/ttys004").watching == false, "unknown home: Terminal's tab check as before")
     expect(look(terminal, front: nil).watching == nil, "front app unknown: can't tell")
+    // A multiplexer can carry another terminal's TERM_PROGRAM: the home is unknown.
+    for mux in ["TMUX", "STY"] {
+        let env = terminal.merging([mux: "x"]) { a, _ in a }
+        expect(SessionHome.app(env: env) == nil, "home: unknown under \(mux)")
+        let p = look(env, front: aeroApp)
+        expect(p.verdict == .watching && p.unsure == nil, "under \(mux), Aero in front: as an unknown home")
+        expect(SessionHome.app(env: terminal.merging([mux: ""]) { a, _ in a }) == .terminal(terminalApp), "home: an empty \(mux)")
+        expect(SessionHome.app(env: aeroShell.merging([mux: "x"]) { a, _ in a }) == .aero, "home: an Aero shell goes before \(mux)")
+    }
+    // Another app in front of a known home. Elsewhere only when a session running in that app would say so.
+    let marking = [terminalApp, "com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
+                   "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", aeroApp, "me.mustafarslan.aero.dev"]
+    let silent = Presence.terminalApps.subtracting(marking).sorted() + ["com.jetbrains.goland"]
+    expect(["net.kovidgoyal.kitty", "org.alacritty"].allSatisfy(silent.contains), "kitty and Alacritty don't mark their sessions")
+    for (env, own) in [(terminal, terminalApp), (iterm, "com.googlecode.iterm2"), (aeroShell, aeroApp)] {
+        let home = SessionHome.app(env: env)!
+        expect(look(env, front: "com.apple.Safari").verdict == .elsewhere, "\(home), not a terminal in front: elsewhere")
+        for front in marking where !home.isApp(front) {
+            let p = look(env, front: front, tab: "/dev/ttys003")
+            expect(p.watching == false && p.verdict == .elsewhere && p.unsure == nil, "\(home), \(front) in front: elsewhere")
+        }
+        for front in silent {
+            let p = look(env, front: front)
+            expect(p.watching == nil && p.verdict == .watching && p.unsure == true, "\(home), \(front) in front: unsure")
+        }
+        expect(!home.isApp(own) || look(env, front: own).unsure == (home == .aero ? true : nil), "\(home), its own app: unsure only for Aero")
+    }
+    // JetBrains, kitty and Alacritty with a TERM_PROGRAM inherited from Terminal: never a hold while one is in front.
+    for front in ["com.jetbrains.goland", "net.kovidgoyal.kitty", "org.alacritty"] {
+        for tty in ["/dev/ttys003", nil] {
+            expect(look(terminal, front: front, tty: tty).verdict != .elsewhere, "inherited Apple_Terminal, \(front): not elsewhere")
+        }
+    }
+    // What `notify presence` prints.
+    let unsureJSON = look(aeroShell, front: aeroApp).json
+    expect(unsureJSON["unsure"] as? Bool == true && unsureJSON["verdict"] as? String == "watching"
+           && unsureJSON["watching"] == nil, "json: unsure")
+    let sureJSON = look(terminal, front: aeroApp).json
+    expect(sureJSON["unsure"] == nil && sureJSON["watching"] as? Bool == false && sureJSON["verdict"] as? String == "elsewhere"
+           && sureJSON["frontApp"] as? String == aeroApp && sureJSON["idleSeconds"] as? Int == 9
+           && sureJSON["locked"] as? Bool == false, "json: every other key, no unsure")
     close(fd)
     try? FileManager.default.removeItem(atPath: dir)
     expect(Aero.ownerPID(["AERO_HOOK_PID": "4242"]) == 4242, "Aero: owner pid read")

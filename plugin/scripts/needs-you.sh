@@ -108,7 +108,8 @@ session_tty() {
   done
 }
 # where: away | watching | elsewhere (notify presence's verdict), or nothing when it can't tell.
-# "watching unsure": an Aero session with an Aero in front, maybe on another row.
+# "watching unsure": maybe not looking at this session (an Aero in front of an Aero session, maybe on
+# another row; or a terminal app in front that the session may not run in).
 # Callers act only on a definite answer: the banner holds only for "elsewhere" (and goes for either
 # "watching"), and the notices that hold nothing back are skipped only for a plain "watching".
 where() { /usr/bin/perl -e 'alarm 3; exec @ARGV' "$1" presence ${2:+--tty "$2"} 2>/dev/null | /usr/bin/python3 -I -c 'import json,sys; d=json.load(sys.stdin); v=d.get("verdict",""); print(v + " unsure" if v=="watching" and d.get("unsure") else v)' 2>/dev/null; }

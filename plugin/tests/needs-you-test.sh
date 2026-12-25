@@ -18,7 +18,7 @@ cat >"$work/bin/notify" <<'FAKE'
 if [ "${1:-}" = presence ]; then
   [ -n "${FAKE_LOCK_ON_PRESENCE:-}" ] && : >"$FAKE_LOCK_ON_PRESENCE"   # a self-test starts mid-hook
   w="${FAKE_WHERE:-}"; [ -f "$w" ] && w="$(cat "$w")"
-  # "unsure": watching, but an Aero is in front and notify can't see which row.
+  # "unsure": watching only in case (an Aero's rows, or a terminal app that may not be the session's).
   [ "$w" = unsure ] && { echo '{"unsure":true,"verdict":"watching"}'; exit 0; }
   [ -n "$w" ] && echo "{\"verdict\":\"$w\"}"; exit 0
 fi
@@ -260,7 +260,7 @@ if not_posted; then ok; else fail "reminder skipped while watching that terminal
 run_hook "" "$prompt" FAKE_WHERE=elsewhere
 if posted; then ok; else fail "reminder posted when elsewhere"; fi
 
-# Unsure (an Aero session, an Aero in front): the notices that hold nothing back are posted; the
+# Unsure (maybe not looking at this session): the notices that hold nothing back are posted; the
 # banner, which holds Claude's prompt, is not. With no "unsure" field, watching skips them all.
 run_hook "" "$prompt" FAKE_WHERE=unsure
 if posted && grep -q '^ask .*needs-you-abcdef12' "$log"; then ok; else fail "unsure: reminder posted"; fi

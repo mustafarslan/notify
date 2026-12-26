@@ -7,7 +7,7 @@
 <p align="center"><b>Lets your scripts and AI agents ask you a question in a macOS notification, and get the answer back.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.8.3-d6573b" alt="v0.8.2">
+  <img src="https://img.shields.io/badge/version-v0.8.3-d6573b" alt="v0.8.3">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
   <img src="https://img.shields.io/badge/platform-macOS%2015%2B-lightgrey" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/third--party%20packages-0-success" alt="No third-party packages">
@@ -71,6 +71,19 @@ git clone https://github.com/mustafarslan/notify && cd notify
 scripts/install-local.sh                                               # builds Notify.app into /Applications
 /Applications/Notify.app/Contents/MacOS/notify install-cli --user      # links notify into ~/.local/bin
 notify setup        # once: Allow, pick Alerts, Start at login, Send a test
+```
+
+</details>
+
+<details>
+<summary>Banners show a grey icon instead of the bell</summary>
+
+macOS keeps its own copy of every app's icon, and that copy can be wrong even after a restart. Clear it once, in Terminal
+(it asks for your password; macOS rebuilds the folder, and banners on screen may disappear):
+
+```sh
+sudo rm -rf /Library/Caches/com.apple.iconservices.store
+killall usernoted NotificationCenter
 ```
 
 </details>

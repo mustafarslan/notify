@@ -71,3 +71,4 @@ if [ -z "${NOTIFY_NO_SETUP:-}" ]; then
   echo "Opening Notify's setup: click Allow when macOS asks, and pick Alerts so questions stay on screen."
   "$app/Contents/MacOS/notify" setup || true
 fi
+echo "If banners show a grey icon instead of the bell: https://github.com/$repo#quick-start"

@@ -7,7 +7,7 @@
 <p align="center"><b>Lets your scripts and AI agents ask you a question in a macOS notification, and get the answer back.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.8.2-d6573b" alt="v0.8.2">
+  <img src="https://img.shields.io/badge/version-v0.8.3-d6573b" alt="v0.8.2">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
   <img src="https://img.shields.io/badge/platform-macOS%2015%2B-lightgrey" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/third--party%20packages-0-success" alt="No third-party packages">

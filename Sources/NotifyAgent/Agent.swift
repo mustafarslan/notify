@@ -181,7 +181,7 @@ final class Agent: NSObject {
         case "timeSensitive": content.interruptionLevel = Agent.timeSensitive ? .timeSensitive : .active
         default: content.interruptionLevel = .active
         }
-        if let g = notice.group { content.threadIdentifier = g }
+        content.threadIdentifier = NoticeThread.of(isQuestion: notice.isQuestion, group: notice.group, id: id)
         content.categoryIdentifier = category(for: notice)
         let thumb = notice.imagePath ?? (Agent.senderStyle ? nil : notice.senderImagePath)
         if let path = thumb, let att = attachment(path) { content.attachments = [att] }
@@ -192,7 +192,8 @@ final class Agent: NSObject {
         content.userInfo = ["notify.group": notice.group ?? "", "notify.question": notice.isQuestion]
         var final: UNNotificationContent = content
         if Agent.senderStyle, let name = notice.senderName, !name.isEmpty {
-            final = await fromSender(content, name: name, imagePath: notice.senderImagePath, group: notice.group)
+            final = await fromSender(content, name: name, imagePath: notice.senderImagePath,
+                                     conversation: notice.isQuestion ? content.threadIdentifier : notice.group)
         }
 
         pending[id] = Pending(request: notice, client: client, title: content.title, timeoutTask: nil)
@@ -218,14 +219,14 @@ final class Agent: NSObject {
     /// the left (Developer ID builds with the communication permission only). Falls back to the
     /// plain content if macOS refuses.
     private func fromSender(_ content: UNMutableNotificationContent, name: String, imagePath: String?,
-                            group: String?) async -> UNNotificationContent {
+                            conversation: String?) async -> UNNotificationContent {
         let data = imagePath.flatMap { try? Data(contentsOf: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
         let sender = INPerson(personHandle: INPersonHandle(value: name, type: .unknown), nameComponents: nil,
                               displayName: name, image: data.map { INImage(imageData: $0) },
                               contactIdentifier: nil, customIdentifier: "notify.sender." + name)
         let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText,
                                          content: content.body, speakableGroupName: nil,
-                                         conversationIdentifier: group ?? name, serviceName: nil,
+                                         conversationIdentifier: conversation ?? name, serviceName: nil,
                                          sender: sender, attachments: nil)
         let interaction = INInteraction(intent: intent, response: nil)
         interaction.direction = .incoming
@@ -311,6 +312,7 @@ final class Agent: NSObject {
             let content = UNMutableNotificationContent()
             content.title = p.title
             content.body = "This question has ended."
+            content.threadIdentifier = NoticeThread.question(id)
             content.interruptionLevel = .passive
             content.userInfo = ["notify.group": "", "notify.question": true]
             Task {
@@ -450,9 +452,11 @@ final class Agent: NSObject {
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
+        let noticeID = UUID().uuidString
+        content.threadIdentifier = NoticeThread.lateAnswer(noticeID)
         content.userInfo = ["notify.group": "", "notify.question": false]
         do {
-            try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            try await center.add(UNNotificationRequest(identifier: noticeID, content: content, trigger: nil))
         } catch {
             logger.error("late-answer notice: \(error.localizedDescription, privacy: .public)")
         }

@@ -3,7 +3,7 @@ import Foundation
 /// The API version printed by `notify --version`. Scripts check for "(api 1)" before they rely on
 /// the flags and the JSON answer below.
 public let notifyAPIVersion = 1
-public let notifyVersion = "0.8.2"
+public let notifyVersion = "0.8.3"
 /// The app's bundle id. macOS keys permission, style and the login item to it: never change it.
 public let notifyBundleID = "me.mustafarslan.notify"
 /// Ids earlier builds used: their agent is still replaced on update.

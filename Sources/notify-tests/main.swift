@@ -595,5 +595,17 @@ do {
     expect(LateAnswer.notice(wasQuestion: false, action: .button, title: "Done") == nil, "plain notice button: silent")
 }
 
+// A stuck Notification Center group may hide only its own dead question, never another banner.
+do {
+    let q = NoticeThread.of(isQuestion: true, group: "ci", id: "A")
+    expect(q == NoticeThread.question("A"), "thread: a question and its ended entry share one")
+    expect(q != NoticeThread.of(isQuestion: true, group: "ci", id: "B"), "thread: two questions never share one")
+    expect(q != NoticeThread.of(isQuestion: false, group: "ci", id: "C"), "thread: a question stays out of its group's")
+    expect(NoticeThread.of(isQuestion: false, group: "ci", id: "C") == "ci", "thread: a plain notice stacks with its group")
+    expect(NoticeThread.of(isQuestion: false, group: nil, id: "C") == NoticeThread.plain, "thread: no group, not the default thread")
+    expect(NoticeThread.of(isQuestion: false, group: "", id: "C") == NoticeThread.plain, "thread: empty group, not the default thread")
+    expect(![NoticeThread.plain, NoticeThread.question("A")].contains(NoticeThread.lateAnswer("A")), "thread: a late notice has its own")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

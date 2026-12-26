@@ -9,7 +9,7 @@ notify --title "Merge #123?" --message "Approved, CI green." \
 notify --title pr-pulse --message "PR #123 announced"   # plain notice; stays in Notification Center
 notify --remove q                                       # takes away the notice in group q
 notify doctor [--json]                                  # permission, style, login item, sender style
-notify --version                                        # notify 0.8.2 (api 1)
+notify --version                                        # notify 0.8.3 (api 1)
 ```
 
 - **`activationType`** is one of:
